@@ -22,6 +22,7 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
 // Reader preferences (text size + serif/sans), remembered per browser.
 const READER_KEY = 'tdh:reader';
+const NAV_KEY = 'tdh:navOpen';
 const READER_DEFAULT = { size: 'md', font: 'serif', width: 'wide' };
 const loadReader = () => { try { return { ...READER_DEFAULT, ...JSON.parse(localStorage.getItem(READER_KEY) || '{}') }; } catch { return READER_DEFAULT; } };
 const saveReader = (v) => { try { localStorage.setItem(READER_KEY, JSON.stringify(v)); } catch { /* private mode */ } };
@@ -162,7 +163,18 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
   const [filter, setFilter] = useState('all');
   const [currentId, setCurrentId] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [navOpen, setNavOpen] = useState(false); // phones/tablets only; always shown on desktop
+  // Question grid: open by default on desktop, folded on phones; the student's choice is remembered.
+  const [navOpen, setNavOpen] = useState(() => {
+    try {
+      const saved = localStorage.getItem(NAV_KEY);
+      if (saved !== null) return saved === '1';
+    } catch { /* private mode */ }
+    return typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches;
+  });
+  const toggleNav = (open) => {
+    setNavOpen(open);
+    try { localStorage.setItem(NAV_KEY, open ? '1' : '0'); } catch { /* private mode */ }
+  };
   const [reader, setReader] = useState(loadReader);
   const updateReader = (patch) => setReader((r) => { const next = { ...r, ...patch }; saveReader(next); return next; });
 
@@ -309,13 +321,14 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
               </div>
 
               {/* navigator */}
-              <Collapsible open={navOpen} onOpenChange={setNavOpen} className="border-t border-border-default">
-                <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-[13px] font-semibold text-text-secondary hover:text-text-primary lg:hidden sm:px-5">
-                  <LayoutGrid className="size-4" /> All questions
+              <Collapsible open={navOpen} onOpenChange={toggleNav} className="border-t border-border-default">
+                <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-[13px] font-semibold text-text-secondary hover:bg-surface-raised hover:text-text-primary sm:px-5">
+                  <LayoutGrid className="size-4" /> Questions
+                  <span className="text-[12px] font-normal tabular-nums text-text-tertiary">{done}/{total} done</span>
                   <ChevronDown className={cn('ml-auto size-4 text-text-tertiary transition-transform', navOpen && 'rotate-180')} />
                 </CollapsibleTrigger>
-                <CollapsibleContent forceMount className="data-[state=closed]:hidden lg:data-[state=closed]:block">
-                  <div className="px-4 pb-4 sm:px-5 lg:pt-4 space-y-4">
+                <CollapsibleContent>
+                  <div className="px-4 pb-4 sm:px-5 space-y-4">
                     <div className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-1.5 lg:grid-cols-6">
                       {data.questions.map((x, i) => {
                         const isCurrent = x._id === currentId;
