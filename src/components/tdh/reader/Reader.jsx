@@ -6,6 +6,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/colla
 // Student-side reading components for PYQ & TDH Research. The admin panel keeps using
 // ../TdhParts so nothing here changes the admin preview.
 
+/* ------------------------------------------------------------- reading */
+
+// Body copy: reading font, 16–20px, ~1.75 leading, capped near 68 characters a line.
+const READ = '[font-family:var(--tdh-read-font)] text-[length:var(--tdh-fs)] leading-[1.75]';
+const MEASURE = 'max-w-[68ch]';
+
 /* ------------------------------------------------------------------ text */
 
 const HAS_FIGURE = /[\d₹%]/;
@@ -74,18 +80,18 @@ export function PyqBody({ text, lines = [], compact = false }) {
   const stem = header ? text.slice(0, header.index).replace(/\s+$/, '') + ':' : text;
 
   return (
-    <div className={cn('min-w-0 break-words text-text-primary', compact ? 'space-y-3 text-[14.5px] leading-6' : 'space-y-5 text-[16.5px] sm:text-[17.5px] leading-[1.7]')}>
-      <p className={cn(compact ? 'font-medium' : 'font-medium tracking-[-0.006em]')}>{pairs ? stem : text}</p>
+    <div className={cn('min-w-0 break-words text-text-primary [font-family:var(--tdh-read-font)]', compact ? 'space-y-3 text-[length:calc(var(--tdh-fs)-2px)] leading-[1.65]' : 'space-y-5 text-[length:calc(var(--tdh-fs)+1px)] leading-[1.7]')}>
+      <p className={cn(MEASURE, compact ? 'font-medium' : 'font-medium')}>{pairs ? stem : text}</p>
 
       {pairs ? (
         <div className="max-w-full overflow-x-auto">
-          <table className={cn('w-full border-collapse text-left', compact ? 'text-[13.5px]' : 'text-[15px]')}>
+          <table className="w-full border-collapse text-left text-[0.92em]">
             {header && (
               <thead>
                 <tr className="border-b border-text-primary/15">
-                  <th className="w-10 py-2 pr-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-text-tertiary">#</th>
-                  <th className="py-2 pr-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-text-tertiary">{header[1]}</th>
-                  <th className="py-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-text-tertiary">{header[2]}</th>
+                  <th className="w-10 py-2 pr-2 font-sans text-[11px] font-semibold uppercase tracking-[0.1em] text-text-tertiary">#</th>
+                  <th className="py-2 pr-4 font-sans text-[11px] font-semibold uppercase tracking-[0.1em] text-text-tertiary">{header[1]}</th>
+                  <th className="py-2 font-sans text-[11px] font-semibold uppercase tracking-[0.1em] text-text-tertiary">{header[2]}</th>
                 </tr>
               </thead>
             )}
@@ -119,7 +125,7 @@ export function PyqBody({ text, lines = [], compact = false }) {
         </ol>
       )}
 
-      {rest.map((l) => <p key={l} className="font-medium">{l}</p>)}
+      {rest.map((l) => <p key={l} className={cn(MEASURE, 'font-medium')}>{l}</p>)}
     </div>
   );
 }
@@ -143,7 +149,7 @@ export function AnswerOptions({ options, picked, answer, onPick, disabled, compa
             onClick={() => onPick?.(o.key)}
             className={cn(
               'group flex w-full min-w-0 items-start gap-3.5 rounded-lg border text-left transition-colors',
-              compact ? 'px-3 py-2 text-[14px]' : 'px-4 py-3 text-[15.5px]',
+              compact ? 'px-3 py-2 text-[length:calc(var(--tdh-fs)-3px)]' : 'px-4 py-3 text-[length:calc(var(--tdh-fs)-1.5px)]',
               !done && 'cursor-pointer border-border-default bg-surface hover:border-brand/60 hover:bg-accent-soft-bg/60',
               isAnswer && 'border-emerald-600/25 bg-emerald-50/80 dark:border-emerald-400/25 dark:bg-emerald-950/30',
               isWrongPick && 'border-rose-600/20 bg-rose-50/80 dark:border-rose-400/25 dark:bg-rose-950/30',
@@ -212,13 +218,13 @@ const ELIMINATION = /why not|other|incorrect|exclude|is not|isn't|false|odd one|
 
 function Points({ points, tone, marker = 'dot' }) {
   return (
-    <ul className="space-y-2.5">
+    <ul className={cn('space-y-3', MEASURE)}>
       {points.map((p, j) => (
-        <li key={j} className="flex gap-3 text-[15.5px] leading-[1.75] text-text-secondary">
+        <li key={j} className={cn('flex gap-3 text-text-primary/85', READ)}>
           {marker === 'x' ? (
-            <CircleSlash className="mt-[6px] size-3.5 shrink-0 text-rose-400" strokeWidth={2.25} />
+            <CircleSlash className="mt-[0.5em] size-3.5 shrink-0 text-rose-400" strokeWidth={2.25} />
           ) : (
-            <span className={cn('mt-[12px] size-[5px] shrink-0 rounded-full', tone === 'research' ? 'bg-teal-600/70' : 'bg-text-tertiary/60')} />
+            <span className={cn('mt-[0.8em] size-[5px] shrink-0 rounded-full', tone === 'research' ? 'bg-teal-600/70' : 'bg-text-tertiary/60')} />
           )}
           <span className="min-w-0"><Rich text={p} tone={tone} /></span>
         </li>
@@ -239,7 +245,7 @@ function Eyebrow({ icon: Icon, children, className }) {
 export function Explanation({ title, blocks }) {
   if (!blocks.length) return null;
   return (
-    <section aria-labelledby="tdh-expl" className="space-y-7">
+    <section id="tdh-sec-expl" aria-labelledby="tdh-expl" className="scroll-mt-6 space-y-7">
       <header className="space-y-2">
         <Eyebrow icon={ListChecks} className="text-brand">Explanation</Eyebrow>
         {title && <h2 id="tdh-expl" className="font-display text-[26px] sm:text-[30px] font-semibold leading-[1.2] tracking-[-0.01em] text-text-primary">{title}</h2>}
@@ -252,7 +258,7 @@ export function Explanation({ title, blocks }) {
               <span className="hidden pt-1 font-display text-[15px] tabular-nums text-text-tertiary sm:block">{String(i + 1).padStart(2, '0')}</span>
               <div className="min-w-0 space-y-3">
                 {b.heading && (
-                  <h3 className="flex flex-wrap items-center gap-2 text-[17px] font-semibold leading-snug text-text-primary">
+                  <h3 className="flex flex-wrap items-center gap-2 text-[length:calc(var(--tdh-fs)+0.5px)] font-semibold leading-snug text-text-primary">
                     {b.heading}
                     {elim && <span className="rounded-[4px] bg-rose-50 px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-rose-600 dark:bg-rose-950/40 dark:text-rose-300">Elimination</span>}
                   </h3>
@@ -275,7 +281,7 @@ function ResearchBlock({ block, index }) {
     <Collapsible open={open} onOpenChange={setOpen} className="border-b border-border-default last:border-b-0">
       <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-3 py-4 text-left">
         <span className="font-display text-[14px] tabular-nums text-teal-700/70 dark:text-teal-300/70">{String(index + 1).padStart(2, '0')}</span>
-        <span className="min-w-0 flex-1 text-[17px] font-semibold leading-snug text-text-primary group-hover:text-teal-800 dark:group-hover:text-teal-200">{block.heading || 'Research'}</span>
+        <span className="min-w-0 flex-1 text-[length:calc(var(--tdh-fs)+0.5px)] font-semibold leading-snug text-text-primary group-hover:text-teal-800 dark:group-hover:text-teal-200">{block.heading || 'Research'}</span>
         <ChevronDown className={cn('size-4 shrink-0 text-text-tertiary transition-transform duration-200', open && 'rotate-180')} />
       </CollapsibleTrigger>
       <CollapsibleContent className="pb-5 sm:pl-8">
@@ -289,7 +295,7 @@ export function Research({ blocks, note }) {
   const terms = useMemo(() => keyTerms([...blocks, { points: note }]), [blocks, note]);
   if (!blocks.length && !note.length) return null;
   return (
-    <section aria-labelledby="tdh-research" className="space-y-6">
+    <section id="tdh-sec-research" aria-labelledby="tdh-research" className="scroll-mt-6 space-y-6">
       <header className="flex items-start gap-3.5">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-teal-700 text-white dark:bg-teal-600">
           <BookOpenText className="size-[18px]" strokeWidth={2} />
@@ -309,10 +315,10 @@ export function Research({ blocks, note }) {
       {note.length > 0 && (
         <aside className="rounded-lg border border-amber-200/70 bg-amber-50/60 px-5 py-4 dark:border-amber-900/50 dark:bg-amber-950/20">
           <Eyebrow icon={Lightbulb} className="mb-3 text-amber-800 dark:text-amber-300">Additional note</Eyebrow>
-          <ul className="space-y-2.5">
+          <ul className={cn('space-y-3', MEASURE)}>
             {note.map((p, i) => (
-              <li key={i} className="flex gap-3 text-[15px] leading-[1.75] text-amber-950/85 dark:text-amber-50/85">
-                <span className="mt-[12px] size-[5px] shrink-0 rounded-full bg-amber-500" />
+              <li key={i} className={cn('flex gap-3 text-amber-950/85 dark:text-amber-50/85', READ, 'text-[length:calc(var(--tdh-fs)-1px)]')}>
+                <span className="mt-[0.8em] size-[5px] shrink-0 rounded-full bg-amber-500" />
                 <span className="min-w-0"><Rich text={p} tone="note" /></span>
               </li>
             ))}
@@ -349,7 +355,7 @@ function PracticeItem({ p, index }) {
       <PyqBody text={p.questionText} lines={p.statements} compact />
       <AnswerOptions options={p.options} picked={picked} answer={picked ? p.answer : ''} onPick={setPicked} compact />
       {picked && (
-        <p className={cn('border-l-2 pl-3.5 text-[14px] leading-6', right ? 'border-emerald-500 text-text-secondary' : 'border-rose-400 text-text-secondary')}>
+        <p className={cn('border-l-2 pl-3.5 text-[length:calc(var(--tdh-fs)-3px)] leading-[1.65] [font-family:var(--tdh-read-font)]', MEASURE, right ? 'border-emerald-500 text-text-secondary' : 'border-rose-400 text-text-secondary')}>
           <span className={cn('font-semibold', right ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300')}>
             {right ? 'Correct. ' : `Answer (${p.answer}). `}
           </span>
@@ -363,7 +369,7 @@ function PracticeItem({ p, index }) {
 export function Practice({ items }) {
   if (!items.length) return null;
   return (
-    <section aria-labelledby="tdh-practice" className="space-y-5">
+    <section id="tdh-sec-practice" aria-labelledby="tdh-practice" className="scroll-mt-6 space-y-5">
       <header className="flex items-start gap-3.5">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand text-text-on-accent">
           <Target className="size-[18px]" strokeWidth={2} />
@@ -377,5 +383,22 @@ export function Practice({ items }) {
         {items.map((p, i) => <PracticeItem key={p._id} p={p} index={i} />)}
       </div>
     </section>
+  );
+}
+
+/** Small progress ring (landing list). */
+export function Ring({ value, size = 30, done = false }) {
+  const r = (size - 4) / 2;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90 shrink-0" aria-hidden="true">
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth="3" className="stroke-sunken" />
+      <circle
+        cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth="3" strokeLinecap="round"
+        className={cn('transition-[stroke-dashoffset] duration-700', done ? 'stroke-brand' : 'stroke-brand/80')}
+        strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(100, value) / 100)}
+        style={{ opacity: value ? 1 : 0 }}
+      />
+    </svg>
   );
 }

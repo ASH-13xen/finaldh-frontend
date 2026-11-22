@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, RotateCcw, Lock, Check, LayoutGrid } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, RotateCcw, Lock, Check, LayoutGrid, ListChecks, BookOpenText, Target } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { getOverview, getSection, answerQuestion, resetSection } from '../lib/tdhApi';
 import { cn } from '../components/tdh/ui/utils';
@@ -8,7 +8,8 @@ import { Progress } from '../components/tdh/ui/progress';
 import { ToggleGroup, ToggleGroupItem } from '../components/tdh/ui/toggle-group';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../components/tdh/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/tdh/ui/tooltip';
-import { PyqBody, AnswerOptions, Verdict, Explanation, Research, Practice, TypeMark } from '../components/tdh/reader/Reader';
+import { PyqBody, AnswerOptions, Verdict, Explanation, Research, Practice, TypeMark, Ring } from '../components/tdh/reader/Reader';
+import { useReadingFont, readerVars } from '../components/tdh/reader/readerPrefs';
 
 // PYQ & TDH Research — try the PYQ, then read why the answer is right, the TDH Research around
 // it, and answer the practice MCQs written from that research. One question per screen.
@@ -19,10 +20,16 @@ const recall = () => { try { return JSON.parse(localStorage.getItem(POS_KEY) || 
 
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
+// Reader preferences (text size + serif/sans), remembered per browser.
+const READER_KEY = 'tdh:reader';
+const loadReader = () => { try { return { size: 'md', font: 'serif', ...JSON.parse(localStorage.getItem(READER_KEY) || '{}') }; } catch { return { size: 'md', font: 'serif' }; } };
+const saveReader = (v) => { try { localStorage.setItem(READER_KEY, JSON.stringify(v)); } catch { /* private mode */ } };
+
 export default function TdhResearch() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null); // { setId, section, index? }
+  useReadingFont();
 
   const load = useCallback(() => getOverview().then((d) => { setData(d); setError(''); }).catch((e) => setError(e.message)), []);
   useEffect(() => { load(); }, [load]);
@@ -92,17 +99,22 @@ export default function TdhResearch() {
                   <li key={sec.number}>
                     <button
                       onClick={() => setOpen({ setId: s._id, section: sec.number })}
-                      className="group grid w-full cursor-pointer grid-cols-[2rem_1fr_auto] items-center gap-x-4 gap-y-2 px-4 py-4 text-left transition-colors hover:bg-surface-raised sm:grid-cols-[2.5rem_1fr_11rem_auto] sm:px-6"
+                      className="group grid w-full cursor-pointer grid-cols-[2rem_1fr_auto_auto] items-center gap-x-3 px-4 py-4 text-left transition-colors hover:bg-surface-raised sm:grid-cols-[2.75rem_1fr_auto_auto] sm:gap-x-5 sm:px-6 sm:py-5"
                     >
-                      <span className="font-display text-[17px] tabular-nums text-text-tertiary group-hover:text-brand">{String(sec.number).padStart(2, '0')}</span>
+                      <span className="font-display text-[18px] tabular-nums text-text-tertiary group-hover:text-brand">{String(sec.number).padStart(2, '0')}</span>
                       <span className="min-w-0">
-                        <span className="block truncate text-[15.5px] font-semibold text-text-primary group-hover:text-brand">{sec.title}</span>
-                        <span className="mt-0.5 block text-[12.5px] text-text-tertiary">{sec.total} PYQs · {sec.conceptual} conceptual</span>
+                        <span className="block text-[15.5px] font-semibold leading-snug text-text-primary group-hover:text-brand sm:text-[16.5px]">{sec.title}</span>
+                        <span className="mt-1 block text-[12.5px] text-text-tertiary">
+                          {sec.total} PYQs · {sec.conceptual} conceptual{sec.done ? ` · ${pct(sec.correct, sec.done)}% accuracy` : ''}
+                        </span>
                       </span>
-                      <span className="col-span-3 col-start-2 row-start-2 flex items-center gap-3 sm:col-span-1 sm:col-start-auto sm:row-start-auto">
-                        <Progress value={p} className="flex-1" />
-                        <span className="w-16 text-right text-[12px] font-medium tabular-nums text-text-tertiary">
-                          {sec.done === sec.total && sec.total ? <span className="inline-flex items-center gap-1 text-brand"><Check className="size-3" strokeWidth={3} />Done</span> : `${sec.done}/${sec.total}`}
+                      <span className="flex items-center gap-2.5">
+                        <span className="hidden text-right text-[12px] font-medium tabular-nums text-text-tertiary sm:block">
+                          {sec.done === sec.total && sec.total ? <span className="text-brand">Completed</span> : sec.done ? `${sec.done} of ${sec.total}` : 'Start'}
+                        </span>
+                        <span className="relative grid place-items-center">
+                          <Ring value={p} done={sec.done === sec.total && sec.total > 0} />
+                          {sec.done === sec.total && sec.total > 0 && <Check className="absolute size-3.5 text-brand" strokeWidth={3} />}
                         </span>
                       </span>
                       <ChevronRight className="size-4 text-text-tertiary transition-transform group-hover:translate-x-0.5 group-hover:text-brand" />
@@ -150,6 +162,8 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
   const [currentId, setCurrentId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [navOpen, setNavOpen] = useState(false); // phones/tablets only; always shown on desktop
+  const [reader, setReader] = useState(loadReader);
+  const updateReader = (patch) => setReader((r) => { const next = { ...r, ...patch }; saveReader(next); return next; });
 
   useEffect(() => {
     getSection(setId, number).then((d) => {
@@ -226,7 +240,7 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
 
   return (
     <TooltipProvider delayDuration={250}>
-      <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 overflow-x-hidden">
+      <div style={readerVars(reader)} className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 overflow-x-hidden">
         {/* heading */}
         <header className="mb-6 sm:mb-8 space-y-4">
           <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2.5 text-text-tertiary">
@@ -338,6 +352,42 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
                   </div>
                 </CollapsibleContent>
               </Collapsible>
+
+              {/* jump links — only once the answer (and its reading) is open */}
+              {q?.reveal && (
+                <nav aria-label="On this question" className="hidden border-t border-border-default px-4 py-3 sm:px-5 lg:block">
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-tertiary">On this question</p>
+                  {[
+                    { id: 'tdh-sec-expl', label: 'Explanation', icon: ListChecks, show: q.reveal.explanation.length > 0 },
+                    { id: 'tdh-sec-research', label: 'TDH Research', icon: BookOpenText, show: q.reveal.research.length > 0 || q.reveal.note.length > 0 },
+                    { id: 'tdh-sec-practice', label: `Practice (${q.reveal.practice.length})`, icon: Target, show: q.reveal.practice.length > 0 },
+                  ].filter((x) => x.show).map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                      className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 -mx-2 text-[13px] font-medium text-text-secondary hover:bg-sunken hover:text-text-primary"
+                    >
+                      <Icon className="size-3.5 text-text-tertiary" /> {label}
+                    </button>
+                  ))}
+                </nav>
+              )}
+
+              {/* reading preferences */}
+              <div className="flex items-center justify-between gap-3 border-t border-border-default px-4 py-3 sm:px-5">
+                <span className="text-[12px] font-medium text-text-tertiary">Reading</span>
+                <div className="flex items-center gap-2">
+                  <ToggleGroup type="single" value={reader.font} onValueChange={(v) => v && updateReader({ font: v })} aria-label="Reading font" className="rounded-md border border-border-default p-0.5">
+                    <ToggleGroupItem value="serif" aria-label="Serif" className="rounded-[5px] px-2 py-0.5 text-[13px] [font-family:Literata,Georgia,serif] data-[state=on]:bg-sunken data-[state=on]:text-text-primary">Ag</ToggleGroupItem>
+                    <ToggleGroupItem value="sans" aria-label="Sans-serif" className="rounded-[5px] px-2 py-0.5 text-[13px] data-[state=on]:bg-sunken data-[state=on]:text-text-primary">Ag</ToggleGroupItem>
+                  </ToggleGroup>
+                  <ToggleGroup type="single" value={reader.size} onValueChange={(v) => v && updateReader({ size: v })} aria-label="Text size" className="items-baseline rounded-md border border-border-default p-0.5">
+                    {[['sm', 'text-[11px]', 'Small text'], ['md', 'text-[13.5px]', 'Medium text'], ['lg', 'text-[16px]', 'Large text']].map(([v, cls, label]) => (
+                      <ToggleGroupItem key={v} value={v} aria-label={label} className={cn('rounded-[5px] px-1.5 py-0.5 font-semibold leading-none data-[state=on]:bg-sunken data-[state=on]:text-text-primary', cls)}>A</ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </div>
+              </div>
 
               {done > 0 && (
                 <div className="border-t border-border-default px-2 py-1.5">
