@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, RotateCcw, Lock, Check, LayoutGrid } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { getOverview, getSection, answerQuestion, resetSection } from '../lib/tdhApi';
-import { Rich, TypeChip, QuestionBody, Options, Blocks, NoteBox, PracticeMcq } from '../components/tdh/TdhParts';
+import { cn } from '../components/tdh/ui/utils';
+import { Button } from '../components/tdh/ui/button';
+import { Progress } from '../components/tdh/ui/progress';
+import { ToggleGroup, ToggleGroupItem } from '../components/tdh/ui/toggle-group';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../components/tdh/ui/collapsible';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/tdh/ui/tooltip';
+import { PyqBody, AnswerOptions, Verdict, Explanation, Research, Practice, TypeMark } from '../components/tdh/reader/Reader';
 
 // PYQ & TDH Research — try the PYQ, then read why the answer is right, the TDH Research around
 // it, and answer the practice MCQs written from that research. One question per screen.
@@ -37,72 +44,73 @@ export default function TdhResearch() {
   const last = recall();
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8">
-      <header className="space-y-2">
-        <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-brand">Practice · Read · Revise</p>
-        <h1 className="text-3xl sm:text-4xl font-display font-semibold text-text-primary">PYQ &amp; TDH Research</h1>
-        <p className="text-[15px] text-text-secondary max-w-2xl leading-7">
-          Attempt each previous-year question, then see why the answer is right, the TDH Research around it,
+    <div className="w-full max-w-[1040px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-12 overflow-x-hidden">
+      <header className="max-w-2xl space-y-3">
+        <p className="text-[11.5px] font-semibold uppercase tracking-[0.18em] text-brand">Practice · Read · Revise</p>
+        <h1 className="font-display text-[34px] sm:text-[44px] font-semibold leading-[1.08] tracking-[-0.02em] text-text-primary">PYQ &amp; TDH Research</h1>
+        <p className="text-[16px] leading-7 text-text-secondary">
+          Attempt each previous-year question, then read why the answer is right, the TDH Research around it,
           and practice questions built from that research.
         </p>
       </header>
-      {error && <p className="p-3 bg-status-danger-bg text-status-danger-text rounded-xl text-sm font-semibold">{error}</p>}
+
+      {error && <p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
       {data?.sets.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-border-default p-10 text-center text-text-tertiary">Nothing here yet — check back soon.</div>
+        <div className="rounded-xl border border-dashed border-border-default p-12 text-center text-text-tertiary">Nothing here yet — check back soon.</div>
       )}
+
       {data?.sets.map((s) => {
         const resume = last && last.setId === s._id && s.sections.find((x) => x.number === last.section);
         return (
-          <section key={s._id} className="space-y-4">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-display font-semibold text-text-primary">
+          <section key={s._id} className="space-y-5">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div className="min-w-0">
+                <h2 className="flex flex-wrap items-center gap-2 font-display text-[24px] font-semibold tracking-[-0.01em] text-text-primary">
                   {s.title}
-                  {!s.isPublished && <span className="ml-2 align-middle text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-status-warning-bg text-status-warning-text">Draft</span>}
+                  {!s.isPublished && <span className="rounded-[4px] bg-amber-100 px-1.5 py-0.5 font-sans text-[10.5px] font-semibold uppercase tracking-wider text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">Draft</span>}
                 </h2>
-                <p className="text-sm text-text-tertiary mt-0.5">
-                  {s.subject} · {s.total} PYQs · {s.done} attempted{s.done ? ` · ${pct(s.correct, s.done)}% correct` : ''}
+                <p className="mt-1 text-[14px] text-text-tertiary">
+                  {s.subject}
+                  <span className="mx-2 text-border-default">/</span>{s.total} PYQs
+                  <span className="mx-2 text-border-default">/</span>{s.done} attempted
+                  {s.done ? <><span className="mx-2 text-border-default">/</span><span className="text-text-secondary font-medium">{pct(s.correct, s.done)}% accuracy</span></> : null}
                 </p>
               </div>
               {resume && (
-                <button
-                  onClick={() => setOpen({ setId: s._id, section: last.section, index: last.index })}
-                  className="px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-text-on-accent text-sm font-bold cursor-pointer"
-                >
-                  Continue · {resume.title} →
-                </button>
+                <Button onClick={() => setOpen({ setId: s._id, section: last.section, index: last.index })} className="max-w-full">
+                  <span className="truncate">Continue · {resume.title}</span>
+                  <ArrowRight />
+                </Button>
               )}
             </div>
-            <div className="h-1.5 rounded-full bg-sunken overflow-hidden">
-              <div className="h-full bg-brand rounded-full transition-all" style={{ width: `${pct(s.done, s.total)}%` }} />
-            </div>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {s.sections.map((sec) => (
-                <button
-                  key={sec.number}
-                  onClick={() => setOpen({ setId: s._id, section: sec.number })}
-                  className="group text-left bg-surface border border-border-default hover:border-brand rounded-2xl p-4 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-start gap-3">
-                    <span className="shrink-0 w-9 h-9 rounded-xl bg-accent-soft-bg text-brand grid place-items-center font-display font-bold">{sec.number}</span>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-text-primary leading-snug group-hover:text-brand">{sec.title}</p>
-                      <p className="text-xs text-text-tertiary mt-1">
-                        {sec.total} PYQs · {sec.conceptual} conceptual
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-3 flex items-center gap-2">
-                    <div className="flex-1 h-1 rounded-full bg-sunken overflow-hidden">
-                      <div className="h-full bg-brand rounded-full" style={{ width: `${pct(sec.done, sec.total)}%` }} />
-                    </div>
-                    <span className="text-[11px] font-bold text-text-tertiary tabular-nums">
-                      {sec.done}/{sec.total}{sec.done ? ` · ${pct(sec.correct, sec.done)}%` : ''}
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
+            <Progress value={pct(s.done, s.total)} aria-label="Set progress" />
+
+            <ol className="overflow-hidden rounded-xl border border-border-default bg-surface divide-y divide-border-default">
+              {s.sections.map((sec) => {
+                const p = pct(sec.done, sec.total);
+                return (
+                  <li key={sec.number}>
+                    <button
+                      onClick={() => setOpen({ setId: s._id, section: sec.number })}
+                      className="group grid w-full cursor-pointer grid-cols-[2rem_1fr_auto] items-center gap-x-4 gap-y-2 px-4 py-4 text-left transition-colors hover:bg-surface-raised sm:grid-cols-[2.5rem_1fr_11rem_auto] sm:px-6"
+                    >
+                      <span className="font-display text-[17px] tabular-nums text-text-tertiary group-hover:text-brand">{String(sec.number).padStart(2, '0')}</span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-[15.5px] font-semibold text-text-primary group-hover:text-brand">{sec.title}</span>
+                        <span className="mt-0.5 block text-[12.5px] text-text-tertiary">{sec.total} PYQs · {sec.conceptual} conceptual</span>
+                      </span>
+                      <span className="col-span-3 col-start-2 row-start-2 flex items-center gap-3 sm:col-span-1 sm:col-start-auto sm:row-start-auto">
+                        <Progress value={p} className="flex-1" />
+                        <span className="w-16 text-right text-[12px] font-medium tabular-nums text-text-tertiary">
+                          {sec.done === sec.total && sec.total ? <span className="inline-flex items-center gap-1 text-brand"><Check className="size-3" strokeWidth={3} />Done</span> : `${sec.done}/${sec.total}`}
+                        </span>
+                      </span>
+                      <ChevronRight className="size-4 text-text-tertiary transition-transform group-hover:translate-x-0.5 group-hover:text-brand" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
           </section>
         );
       })}
@@ -125,34 +133,14 @@ const matches = (q, f) => {
   return true;
 };
 
-// Question navigator: answered right / wrong, answer viewed (skipped), not attempted, current.
+// Navigator states: answered right / wrong, answer viewed without picking, not attempted.
 const navState = (x) => (!x.attempt ? 'todo' : !x.attempt.picked ? 'seen' : x.attempt.correct ? 'right' : 'wrong');
-const NAV_STYLE = {
-  current: {
-    label: 'Current',
-    cls: 'bg-brand border-brand text-text-on-accent shadow-[0_2px_6px_rgba(13,122,86,0.35)] scale-105',
-    swatch: 'bg-brand border-brand',
-  },
-  right: {
-    label: 'Correct',
-    cls: 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:border-emerald-400 dark:bg-emerald-950/40 dark:border-emerald-900 dark:text-emerald-300',
-    swatch: 'bg-emerald-50 border-emerald-300 dark:bg-emerald-950/40 dark:border-emerald-800',
-  },
-  wrong: {
-    label: 'Incorrect',
-    cls: 'bg-rose-50 border-rose-200 text-rose-700 hover:border-rose-400 dark:bg-rose-950/40 dark:border-rose-900 dark:text-rose-300',
-    swatch: 'bg-rose-50 border-rose-300 dark:bg-rose-950/40 dark:border-rose-800',
-  },
-  seen: {
-    label: 'Answer viewed',
-    cls: 'bg-sunken border-border-default text-text-secondary hover:border-text-tertiary',
-    swatch: 'bg-sunken border-border-default',
-  },
-  todo: {
-    label: 'Not attempted',
-    cls: 'bg-surface border-border-default text-text-tertiary hover:border-brand hover:text-brand',
-    swatch: 'bg-surface border-border-default',
-  },
+const NAV = {
+  current: { label: 'Current', cell: 'bg-brand border-brand text-text-on-accent font-semibold shadow-[0_1px_3px_rgba(13,122,86,0.35)]', swatch: 'bg-brand border-brand' },
+  right: { label: 'Correct', cell: 'bg-emerald-50 border-emerald-600/20 text-emerald-800 hover:border-emerald-600/50 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-400/20', swatch: 'bg-emerald-50 border-emerald-600/30 dark:bg-emerald-950/40' },
+  wrong: { label: 'Incorrect', cell: 'bg-rose-50 border-rose-600/20 text-rose-700 hover:border-rose-600/50 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-400/20', swatch: 'bg-rose-50 border-rose-600/30 dark:bg-rose-950/40' },
+  seen: { label: 'Viewed', cell: 'bg-sunken border-transparent text-text-secondary hover:border-border-default', swatch: 'bg-sunken border-border-default' },
+  todo: { label: 'Not attempted', cell: 'bg-surface border-border-default text-text-tertiary hover:border-brand/60 hover:text-brand', swatch: 'bg-surface border-border-default' },
 };
 
 function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
@@ -161,6 +149,7 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
   const [filter, setFilter] = useState('all');
   const [currentId, setCurrentId] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [navOpen, setNavOpen] = useState(false); // phones/tablets only; always shown on desktop
 
   useEffect(() => {
     getSection(setId, number).then((d) => {
@@ -209,12 +198,21 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [go, pick, q]);
 
-  if (error && !data) return <div className="max-w-3xl mx-auto px-4 py-10"><p className="p-3 bg-status-danger-bg text-status-danger-text rounded-xl text-sm">{error}</p></div>;
+  if (error && !data) return <div className="max-w-3xl mx-auto px-4 py-10"><p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p></div>;
   if (!data) return <div className="py-20 flex justify-center"><LoadingSpinner /></div>;
 
+  const total = data.questions.length;
   const done = data.questions.filter((x) => x.attempt).length;
   const correct = data.questions.filter((x) => x.attempt?.correct).length;
+  const wrong = data.questions.filter((x) => x.attempt?.picked && !x.attempt.correct).length;
   const nextSection = data.sections.find((s) => s.number > number);
+
+  const applyFilter = (key) => {
+    if (!key) return; // ToggleGroup sends '' when the active item is clicked again
+    setFilter(key);
+    const first = data.questions.find((x) => matches(x, key));
+    if (first && !matches(q, key)) setCurrentId(first._id);
+  };
 
   const restart = async () => {
     if (!window.confirm('Clear your answers in this section and start again?')) return;
@@ -224,207 +222,210 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
     setFilter('all');
   };
 
-  const total = data.questions.length;
-  const accuracy = pct(correct, done);
   const counts = Object.fromEntries(FILTERS.map((f) => [f.key, data.questions.filter((x) => matches(x, f.key)).length]));
 
   return (
-    <div className="w-full max-w-[890px] mx-auto px-4 sm:px-5 py-5 sm:py-8 space-y-5 overflow-x-hidden">
-      {/* top bar */}
-      <div className="flex items-center gap-3">
-        <button onClick={onBack} className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border-default bg-surface hover:border-brand hover:text-brand text-[13px] font-semibold text-text-secondary transition-colors cursor-pointer">← Sections</button>
-        <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-brand truncate">{data.set.title} · Section {number}</p>
-          <h1 className="font-display text-lg sm:text-[22px] font-semibold text-text-primary truncate leading-tight">{data.section.title}</h1>
-        </div>
-      </div>
-
-      {/* progress + filters + navigator */}
-      <div className="bg-surface border border-border-default rounded-2xl p-4 sm:p-5 space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-            <p className="text-text-primary">
-              <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-text-tertiary block">Question</span>
-              <span className="font-display text-2xl font-semibold tabular-nums">{q ? fullIndex + 1 : '–'}</span>
-              <span className="text-sm text-text-tertiary tabular-nums"> / {total}</span>
+    <TooltipProvider delayDuration={250}>
+      <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 overflow-x-hidden">
+        {/* heading */}
+        <header className="mb-6 sm:mb-8 space-y-4">
+          <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2.5 text-text-tertiary">
+            <ArrowLeft /> All sections
+          </Button>
+          <div className="min-w-0">
+            <p className="truncate text-[12px] font-medium text-text-tertiary">
+              {data.set.title}<span className="mx-2 text-border-default">/</span>
+              <span className="text-brand font-semibold">Section {number}</span>
             </p>
-            <dl className="flex items-stretch gap-5 text-right">
-              <div>
-                <dt className="text-[11px] font-semibold text-text-tertiary">Attempted</dt>
-                <dd className="text-[15px] font-bold text-text-primary tabular-nums">{done}<span className="text-text-tertiary font-medium"> of {total}</span></dd>
-              </div>
-              <div className="w-px bg-border-default" />
-              <div>
-                <dt className="text-[11px] font-semibold text-text-tertiary">Correct</dt>
-                <dd className="text-[15px] font-bold text-text-primary tabular-nums">{correct}</dd>
-              </div>
-              <div className="w-px bg-border-default" />
-              <div>
-                <dt className="text-[11px] font-semibold text-text-tertiary">Accuracy</dt>
-                <dd className={`text-[15px] font-bold tabular-nums ${!done ? 'text-text-tertiary' : accuracy >= 60 ? 'text-brand' : 'text-text-primary'}`}>{done ? `${accuracy}%` : '—'}</dd>
-              </div>
-            </dl>
+            <h1 className="mt-1 font-display text-[26px] sm:text-[32px] font-semibold leading-tight tracking-[-0.015em] text-text-primary">{data.section.title}</h1>
           </div>
-          <div className="h-1.5 rounded-full bg-sunken overflow-hidden" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={total} aria-label="Questions attempted">
-            <div className="h-full bg-brand rounded-full transition-[width] duration-500" style={{ width: `${pct(done, total)}%` }} />
-          </div>
-        </div>
+        </header>
 
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          {FILTERS.map((f) => {
-            const active = filter === f.key;
-            return (
-              <button
-                key={f.key}
-                onClick={() => {
-                  setFilter(f.key);
-                  const first = data.questions.find((x) => matches(x, f.key));
-                  if (first && !matches(q, f.key)) setCurrentId(first._id);
-                }}
-                aria-pressed={active}
-                className={`inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 rounded-full text-[12.5px] font-semibold border transition-colors cursor-pointer ${active ? 'bg-accent-soft-bg text-brand border-brand' : 'bg-surface text-text-secondary border-border-default hover:border-brand/60 hover:text-text-primary'}`}
-              >
-                {f.label}
-                <span className={`min-w-[22px] px-1.5 py-px rounded-full text-[11px] font-bold tabular-nums ${active ? 'bg-brand text-text-on-accent' : 'bg-sunken text-text-tertiary'}`}>{counts[f.key]}</span>
-              </button>
-            );
-          })}
-          {done > 0 && <button onClick={restart} className="ml-auto px-2 py-1 rounded-full text-xs font-semibold text-text-tertiary hover:text-status-danger-text cursor-pointer">↺ Start again</button>}
-        </div>
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_288px] lg:gap-10 xl:gap-14">
+          {/* ------------------------------------------------ side panel */}
+          <aside className="lg:order-2 lg:sticky lg:top-6 min-w-0">
+            <div className="rounded-xl border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04)]">
+              {/* progress */}
+              <div className="p-4 sm:p-5 space-y-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="text-text-primary">
+                    <span className="font-display text-[28px] font-semibold leading-none tabular-nums">{q ? fullIndex + 1 : '–'}</span>
+                    <span className="ml-1 text-[14px] text-text-tertiary tabular-nums">of {total}</span>
+                  </p>
+                  <span className="text-[12px] font-medium text-text-tertiary">Question</span>
+                </div>
+                <div className="space-y-2">
+                  <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-sunken" role="progressbar" aria-label="Questions attempted" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+                    <div className="h-full bg-brand transition-[width] duration-500" style={{ width: `${pct(correct, total)}%` }} />
+                    <div className="h-full bg-rose-400/80 transition-[width] duration-500" style={{ width: `${pct(wrong, total)}%` }} />
+                    <div className="h-full bg-text-tertiary/30 transition-[width] duration-500" style={{ width: `${pct(done - correct - wrong, total)}%` }} />
+                  </div>
+                  <dl className="grid grid-cols-3 divide-x divide-border-default text-center">
+                    <div className="pr-2">
+                      <dd className="text-[16px] font-semibold tabular-nums text-text-primary">{done}<span className="text-[12px] font-normal text-text-tertiary">/{total}</span></dd>
+                      <dt className="text-[11.5px] text-text-tertiary">Attempted</dt>
+                    </div>
+                    <div className="px-2">
+                      <dd className="text-[16px] font-semibold tabular-nums text-text-primary">{correct}</dd>
+                      <dt className="text-[11.5px] text-text-tertiary">Correct</dt>
+                    </div>
+                    <div className="pl-2">
+                      <dd className={cn('text-[16px] font-semibold tabular-nums', done ? 'text-brand' : 'text-text-tertiary')}>{done ? `${pct(correct, done)}%` : '—'}</dd>
+                      <dt className="text-[11.5px] text-text-tertiary">Accuracy</dt>
+                    </div>
+                  </dl>
+                </div>
+              </div>
 
-        <div className="border-t border-border-default pt-4 space-y-3">
-          <div className="flex flex-wrap gap-1.5">
-            {data.questions.map((x, i) => {
-              const hidden = !matches(x, filter) && x._id !== currentId;
-              const state = x._id === currentId ? 'current' : navState(x);
-              return (
-                <button
-                  key={x._id}
-                  onClick={() => setCurrentId(x._id)}
-                  title={`Question ${i + 1} · ${NAV_STYLE[navState(x)].label}`}
-                  aria-current={x._id === currentId ? 'true' : undefined}
-                  className={`relative w-9 h-9 rounded-lg border text-xs font-semibold tabular-nums transition-all cursor-pointer ${NAV_STYLE[state].cls} ${hidden ? 'opacity-25' : ''}`}
-                >
-                  {i + 1}
-                </button>
-              );
-            })}
-          </div>
-          <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11.5px] text-text-tertiary">
-            {['current', 'right', 'wrong', 'seen', 'todo'].map((k) => (
-              <li key={k} className="inline-flex items-center gap-1.5">
-                <span className={`w-3 h-3 rounded-[4px] border ${NAV_STYLE[k].swatch}`} />
-                {NAV_STYLE[k].label}
-              </li>
-            ))}
-          </ul>
+              {/* filters */}
+              <div className="border-t border-border-default px-2 py-2 sm:px-3">
+                <ToggleGroup type="single" value={filter} onValueChange={applyFilter} aria-label="Filter questions" className="flex-wrap gap-1 lg:flex-col lg:gap-0.5">
+                  {FILTERS.map((f) => (
+                    <ToggleGroupItem
+                      key={f.key}
+                      value={f.key}
+                      className="group rounded-md px-2.5 py-1.5 hover:bg-sunken data-[state=on]:bg-accent-soft-bg lg:w-full lg:justify-between"
+                    >
+                      <span>{f.label}</span>
+                      <span className="text-[12px] tabular-nums text-text-tertiary group-data-[state=on]:text-brand">{counts[f.key]}</span>
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              </div>
+
+              {/* navigator */}
+              <Collapsible open={navOpen} onOpenChange={setNavOpen} className="border-t border-border-default">
+                <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-[13px] font-semibold text-text-secondary hover:text-text-primary lg:hidden sm:px-5">
+                  <LayoutGrid className="size-4" /> All questions
+                  <ChevronDown className={cn('ml-auto size-4 text-text-tertiary transition-transform', navOpen && 'rotate-180')} />
+                </CollapsibleTrigger>
+                <CollapsibleContent forceMount className="data-[state=closed]:hidden lg:data-[state=closed]:block">
+                  <div className="px-4 pb-4 sm:px-5 lg:pt-4 space-y-4">
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-1.5 lg:grid-cols-6">
+                      {data.questions.map((x, i) => {
+                        const isCurrent = x._id === currentId;
+                        const state = navState(x);
+                        const hidden = !matches(x, filter) && !isCurrent;
+                        return (
+                          <Tooltip key={x._id}>
+                            <TooltipTrigger asChild>
+                              <button
+                                onClick={() => setCurrentId(x._id)}
+                                aria-label={`Question ${i + 1}, ${NAV[state].label}`}
+                                aria-current={isCurrent ? 'true' : undefined}
+                                className={cn(
+                                  'aspect-square w-full min-w-0 cursor-pointer rounded-md border text-[12px] font-medium tabular-nums transition-colors',
+                                  NAV[isCurrent ? 'current' : state].cell,
+                                  hidden && 'opacity-30',
+                                )}
+                              >
+                                {i + 1}
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent>Q{i + 1} · {NAV[state].label}{x.type ? ` · ${x.type}` : ''}</TooltipContent>
+                          </Tooltip>
+                        );
+                      })}
+                    </div>
+                    <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11.5px] text-text-tertiary sm:flex sm:flex-wrap sm:gap-x-4 lg:grid">
+                      {['current', 'right', 'wrong', 'seen', 'todo'].map((k) => (
+                        <li key={k} className="inline-flex items-center gap-1.5">
+                          <span className={cn('size-2.5 rounded-[3px] border', NAV[k].swatch)} />
+                          {NAV[k].label}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+
+              {done > 0 && (
+                <div className="border-t border-border-default px-2 py-1.5">
+                  <Button variant="ghost" size="sm" onClick={restart} className="w-full justify-start text-text-tertiary hover:text-rose-600">
+                    <RotateCcw /> Start this section again
+                  </Button>
+                </div>
+              )}
+            </div>
+          </aside>
+
+          {/* ------------------------------------------------ reading column */}
+          <main className="min-w-0 lg:order-1 max-w-[860px]">
+            {error && <p className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
+
+            {q ? <QuestionView key={q._id} q={q} position={fullIndex + 1} total={total} busy={busy} onPick={pick} /> : (
+              <p className="rounded-xl border border-dashed border-border-default py-16 text-center text-text-tertiary">No questions match this filter.</p>
+            )}
+
+            {/* pager */}
+            <nav className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border-default pt-6 pb-10">
+              <Button variant="outline" disabled={idx <= 0} onClick={() => go(-1)}>
+                <ArrowLeft /> Previous
+              </Button>
+              <span className="hidden md:block text-[12px] text-text-tertiary">
+                <kbd className="rounded border border-border-default bg-surface px-1.5 py-0.5 font-sans text-[11px]">A–D</kbd> answer
+                <span className="mx-2">·</span>
+                <kbd className="inline-flex items-center gap-0.5 rounded border border-border-default bg-surface px-1 py-0.5 align-middle"><ArrowLeft className="size-3" /><ArrowRight className="size-3" /></kbd> move
+              </span>
+              {idx < list.length - 1 ? (
+                <Button onClick={() => go(1)}>Next question <ArrowRight /></Button>
+              ) : nextSection ? (
+                <Button onClick={() => onOpenSection(nextSection.number)} className="max-w-full">
+                  <span className="truncate">Next section: {nextSection.title}</span> <ArrowRight />
+                </Button>
+              ) : (
+                <Button onClick={onBack}><Check /> Finish</Button>
+              )}
+            </nav>
+          </main>
         </div>
       </div>
-
-      {error && <p className="p-3 bg-status-danger-bg text-status-danger-text rounded-xl text-sm">{error}</p>}
-
-      {q ? <QuestionCard key={q._id} q={q} position={fullIndex + 1} total={total} busy={busy} onPick={pick} /> : (
-        <p className="text-center text-text-tertiary py-10">No questions match this filter.</p>
-      )}
-
-      {/* nav */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 pb-8">
-        <button disabled={idx <= 0} onClick={() => go(-1)} className="px-4 py-2.5 rounded-xl border border-border-default bg-surface hover:border-brand hover:text-brand disabled:opacity-40 disabled:hover:border-border-default disabled:hover:text-text-secondary text-sm font-semibold text-text-secondary transition-colors cursor-pointer disabled:cursor-default">← Previous</button>
-        <span className="hidden md:block text-[11px] text-text-tertiary">Keys: <kbd className="font-sans font-semibold">a–d</kbd> to answer · <kbd className="font-sans font-semibold">← →</kbd> to move</span>
-        {idx < list.length - 1 ? (
-          <button onClick={() => go(1)} className="px-5 py-2.5 rounded-xl bg-brand hover:bg-brand-hover text-text-on-accent text-sm font-semibold shadow-sm transition-colors cursor-pointer">Next →</button>
-        ) : nextSection ? (
-          <button onClick={() => onOpenSection(nextSection.number)} className="max-w-full truncate px-5 py-2.5 rounded-xl bg-brand hover:bg-brand-hover text-text-on-accent text-sm font-semibold shadow-sm transition-colors cursor-pointer">Next section: {nextSection.title} →</button>
-        ) : (
-          <button onClick={onBack} className="px-5 py-2.5 rounded-xl bg-brand hover:bg-brand-hover text-text-on-accent text-sm font-semibold shadow-sm transition-colors cursor-pointer">Done ✓</button>
-        )}
-      </div>
-    </div>
+    </TooltipProvider>
   );
 }
 
-function QuestionCard({ q, position, total, busy, onPick }) {
+function QuestionView({ q, position, total, busy, onPick }) {
   const r = q.reveal;
   const picked = q.attempt?.picked || '';
   const answerText = r && q.options.find((o) => o.key === r.answer)?.text;
 
   return (
-    <article className="space-y-5">
+    <div className="space-y-14">
       {/* the PYQ */}
-      <div className="bg-surface border border-border-default rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-[0_1px_3px_rgba(15,23,42,0.05),0_8px_24px_-12px_rgba(15,23,42,0.08)]">
-        <div className="flex flex-wrap items-center gap-2 pb-4 mb-5 border-b border-border-default">
-          <span className="text-[12px] font-bold text-brand tabular-nums mr-1">Q{position}<span className="text-text-tertiary font-semibold"> / {total}</span></span>
-          {(q.examSource || q.year) && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-sunken border border-border-default text-text-secondary text-[11.5px] font-semibold">
-              <span className="w-1 h-1 rounded-full bg-text-tertiary" />{q.examSource || q.year}
-            </span>
-          )}
-          <TypeChip type={q.type} />
-        </div>
-        <QuestionBody text={q.questionText} lines={q.lines} size="lg" />
-        <div className="mt-6">
-          <Options options={q.options} picked={picked} answer={r?.answer || ''} onPick={onPick} disabled={busy} />
-        </div>
-        {!q.attempt && (
-          <div className="flex justify-end mt-4">
-            <button onClick={() => onPick('')} disabled={busy} className="text-xs font-semibold text-text-tertiary hover:text-brand underline-offset-4 hover:underline cursor-pointer">Skip &amp; show answer</button>
+      <article className="overflow-hidden rounded-xl border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04),0_12px_32px_-20px_rgba(31,26,20,0.12)]">
+        <div className="p-5 sm:p-8 lg:p-10">
+          <p className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-text-tertiary">
+            <span className="font-semibold text-text-primary">Question {position}<span className="font-normal text-text-tertiary"> / {total}</span></span>
+            {(q.examSource || q.year) && <><span className="text-border-default">|</span><span className="font-medium text-text-secondary">{q.examSource || q.year}</span></>}
+            {q.type && <><span className="text-border-default">|</span><TypeMark type={q.type} /></>}
+          </p>
+          <PyqBody text={q.questionText} lines={q.lines} />
+          <div className="mt-8">
+            <AnswerOptions options={q.options} picked={picked} answer={r?.answer || ''} onPick={onPick} disabled={busy} />
           </div>
-        )}
-      </div>
-
-      {r && (
-        <>
-          {/* verdict */}
-          <div className={`rounded-2xl px-5 py-4 flex items-start gap-3 border ${!picked ? 'bg-sunken border-border-default' : q.attempt.correct ? 'bg-emerald-50/70 border-emerald-100 dark:bg-emerald-950/30 dark:border-emerald-900/60' : 'bg-rose-50/70 border-rose-100 dark:bg-rose-950/30 dark:border-rose-900/60'}`}>
-            <span className="text-2xl leading-none">{!picked ? '👀' : q.attempt.correct ? '🎯' : '✍️'}</span>
-            <div>
-              <p className={`font-bold ${!picked ? 'text-text-primary' : q.attempt.correct ? 'text-status-success-text' : 'text-status-danger-text'}`}>
-                {!picked ? 'Answer' : q.attempt.correct ? 'Correct!' : `Not quite — you chose (${picked})`}
-              </p>
-              <p className="text-[15px] text-text-primary mt-0.5">({r.answer}) {answerText}</p>
+          {!q.attempt && (
+            <div className="mt-5 flex justify-end">
+              <Button variant="link" size="sm" onClick={() => onPick('')} disabled={busy} className="text-[13px] text-text-tertiary hover:text-brand">
+                Skip and show answer
+              </Button>
             </div>
-          </div>
-
-          {/* explanation */}
-          {r.explanation.length > 0 && (
-            <section className="bg-surface border border-border-default rounded-3xl p-5 sm:p-7">
-              <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-violet-700 dark:text-violet-300">Explanation</p>
-              {r.title && <h3 className="font-display text-xl sm:text-2xl font-semibold text-text-primary mt-1 mb-5">{r.title}</h3>}
-              <Blocks blocks={r.explanation} />
-            </section>
           )}
+        </div>
+        {r && <Verdict picked={picked} correct={q.attempt.correct} answer={r.answer} answerText={answerText} />}
+      </article>
 
-          {/* TDH research */}
-          {(r.research.length > 0 || r.note.length > 0) && (
-            <section className="relative rounded-3xl border border-teal-200 dark:border-teal-900 bg-gradient-to-b from-teal-50/80 to-surface dark:from-teal-950/30 dark:to-surface p-5 sm:p-7 space-y-5">
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-8 rounded-xl bg-teal-600 text-white grid place-items-center text-sm">📘</span>
-                <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-teal-700 dark:text-teal-300">TDH Research</p>
-                  <p className="text-xs text-text-tertiary">Beyond the question — what else to know around it</p>
-                </div>
-              </div>
-              <Blocks blocks={r.research} tone="research" />
-              <NoteBox note={r.note} />
-            </section>
-          )}
-
-          {/* practice */}
-          {r.practice.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-8 rounded-xl bg-brand text-text-on-accent grid place-items-center text-sm">🎯</span>
-                <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-brand">Practice from TDH Research</p>
-                  <p className="text-xs text-text-tertiary">New questions from the research above</p>
-                </div>
-              </div>
-              {r.practice.map((p, i) => <PracticeMcq key={p._id} p={p} index={i} />)}
-            </section>
-          )}
+      {r ? (
+        <>
+          <Explanation title={r.title} blocks={r.explanation} />
+          {(r.research.length > 0 || r.note.length > 0) && <hr className="border-border-default" />}
+          <Research blocks={r.research} note={r.note} />
+          <Practice items={r.practice} />
         </>
+      ) : (
+        <p className="flex items-center justify-center gap-2 text-[13px] text-text-tertiary">
+          <Lock className="size-3.5" /> Answer to unlock the explanation, TDH Research and practice questions.
+        </p>
       )}
-      {!r && <p className="text-center text-xs text-text-tertiary"><Rich text="Answer to unlock the **explanation**, **TDH Research** and **practice questions**." /></p>}
-    </article>
+    </div>
   );
 }
