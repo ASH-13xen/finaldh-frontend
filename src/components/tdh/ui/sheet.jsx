@@ -11,6 +11,8 @@ import { cn } from './utils';
 const KEYFRAMES = `
 @keyframes tdh-sheet-in-right { from { transform: translateX(100%); } to { transform: translateX(0); } }
 @keyframes tdh-sheet-out-right { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes tdh-sheet-in-left { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes tdh-sheet-out-left { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 @keyframes tdh-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes tdh-fade-out { from { opacity: 1; } to { opacity: 0; } }
 `;
@@ -32,7 +34,12 @@ export function SheetDescription({ className, ...props }) {
   return <DialogPrimitive.Description className={cn('text-[12.5px] text-text-tertiary', className)} {...props} />;
 }
 
-export function SheetContent({ className, children, showClose = true, ...props }) {
+const SIDE = {
+  right: 'right-0 border-l data-[state=open]:animate-[tdh-sheet-in-right_260ms_cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:animate-[tdh-sheet-out-right_200ms_ease-in]',
+  left: 'left-0 border-r data-[state=open]:animate-[tdh-sheet-in-left_260ms_cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:animate-[tdh-sheet-out-left_200ms_ease-in]',
+};
+
+export function SheetContent({ className, children, side = 'right', showClose = true, ...props }) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay
@@ -44,8 +51,8 @@ export function SheetContent({ className, children, showClose = true, ...props }
       />
       <DialogPrimitive.Content
         className={cn(
-          'fixed inset-y-0 right-0 z-[61] flex h-full w-[min(88vw,340px)] flex-col border-l border-border-default bg-surface shadow-xl outline-none',
-          'data-[state=open]:animate-[tdh-sheet-in-right_260ms_cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:animate-[tdh-sheet-out-right_200ms_ease-in]',
+          'fixed inset-y-0 z-[61] flex h-full w-[min(88vw,340px)] flex-col border-border-default bg-surface shadow-xl outline-none',
+          SIDE[side] || SIDE.right,
           'motion-reduce:animate-none',
           className,
         )}
