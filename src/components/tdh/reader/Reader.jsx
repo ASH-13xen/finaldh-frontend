@@ -248,7 +248,7 @@ function Eyebrow({ icon: Icon, children, className }) {
 export function Explanation({ title, blocks }) {
   if (!blocks.length) return null;
   return (
-    <section id="tdh-sec-expl" aria-labelledby="tdh-expl" className="scroll-mt-6 space-y-7">
+    <section id="tdh-sec-expl" aria-labelledby="tdh-expl" className="scroll-mt-[calc(var(--tdh-top,0px)+1.5rem)] space-y-7">
       <header className="space-y-2">
         <Eyebrow icon={ListChecks} className="text-brand">Explanation</Eyebrow>
         {title && <h2 id="tdh-expl" className="font-display text-[26px] sm:text-[30px] font-semibold leading-[1.2] tracking-[-0.01em] text-text-primary">{title}</h2>}
@@ -298,7 +298,7 @@ export function Research({ blocks, note }) {
   const terms = useMemo(() => keyTerms([...blocks, { points: note }]), [blocks, note]);
   if (!blocks.length && !note.length) return null;
   return (
-    <section id="tdh-sec-research" aria-labelledby="tdh-research" className="scroll-mt-6 space-y-6">
+    <section id="tdh-sec-research" aria-labelledby="tdh-research" className="scroll-mt-[calc(var(--tdh-top,0px)+1.5rem)] space-y-6">
       <header className="flex items-start gap-3.5">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-teal-700 text-white dark:bg-teal-600">
           <BookOpenText className="size-[18px]" strokeWidth={2} />
@@ -372,7 +372,7 @@ function PracticeItem({ p, index }) {
 export function Practice({ items }) {
   if (!items.length) return null;
   return (
-    <section id="tdh-sec-practice" aria-labelledby="tdh-practice" className="scroll-mt-6 space-y-5">
+    <section id="tdh-sec-practice" aria-labelledby="tdh-practice" className="scroll-mt-[calc(var(--tdh-top,0px)+1.5rem)] space-y-5">
       <header className="flex items-start gap-3.5">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand text-text-on-accent">
           <Target className="size-[18px]" strokeWidth={2} />
