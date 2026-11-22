@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, RotateCcw, Lock, Check, LayoutGrid, ListChecks, BookOpenText, Target, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, RotateCcw, Lock, Check, LayoutGrid, BookOpenText, Target, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { getOverview, getSection, answerQuestion, resetSection } from '../lib/tdhApi';
 import { cn } from '../components/tdh/ui/utils';
@@ -9,10 +9,10 @@ import { ToggleGroup, ToggleGroupItem } from '../components/tdh/ui/toggle-group'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../components/tdh/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/tdh/ui/tooltip';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../components/tdh/ui/sheet';
-import { PyqBody, AnswerOptions, Verdict, Explanation, Research, Practice, TypeMark, Ring } from '../components/tdh/reader/Reader';
+import { PyqBody, AnswerOptions, Verdict, Research, Practice, TypeMark, Ring } from '../components/tdh/reader/Reader';
 import { useReadingFont, readerVars, useMediaQuery, useStickyTopOffset } from '../components/tdh/reader/readerPrefs';
 
-// PYQ & TDH Research — try the PYQ, then read why the answer is right, the TDH Research around
+// PYQ & TDH Research — try the PYQ, see the answer, then read the TDH Research around
 // it, and answer the practice MCQs written from that research. One question per screen.
 
 const POS_KEY = 'tdh:last';
@@ -60,7 +60,7 @@ export default function TdhResearch() {
         <p className="text-[11.5px] font-semibold uppercase tracking-[0.18em] text-brand">Practice · Read · Revise</p>
         <h1 className="font-display text-[34px] sm:text-[44px] font-semibold leading-[1.08] tracking-[-0.02em] text-text-primary">PYQ &amp; TDH Research</h1>
         <p className="text-[16px] leading-7 text-text-secondary">
-          Attempt each previous-year question, then read why the answer is right, the TDH Research around it,
+          Attempt each previous-year question, then read the TDH Research around it
           and practice questions built from that research.
         </p>
       </header>
@@ -392,7 +392,6 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
             <nav aria-label="On this question" className="border-t border-border-default px-4 py-3 sm:px-5">
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-tertiary">On this question</p>
               {[
-                { id: 'tdh-sec-expl', label: 'Explanation', icon: ListChecks, show: q.reveal.explanation.length > 0 },
                 { id: 'tdh-sec-research', label: 'TDH Research', icon: BookOpenText, show: q.reveal.research.length > 0 || q.reveal.note.length > 0 },
                 { id: 'tdh-sec-practice', label: `Practice (${q.reveal.practice.length})`, icon: Target, show: q.reveal.practice.length > 0 },
               ].filter((x) => x.show).map(({ id, label, icon: Icon }) => (
@@ -582,14 +581,12 @@ function QuestionView({ q, position, total, busy, onPick }) {
 
       {r ? (
         <div className="min-w-0 space-y-14">
-          <Explanation title={r.title} blocks={r.explanation} />
-          {(r.research.length > 0 || r.note.length > 0) && <hr className="border-border-default" />}
           <Research blocks={r.research} note={r.note} />
           <Practice items={r.practice} />
         </div>
       ) : (
         <p className="flex items-center justify-center gap-2 text-[13px] text-text-tertiary">
-          <Lock className="size-3.5" /> Answer to unlock the explanation, TDH Research and practice questions.
+          <Lock className="size-3.5" /> Answer to unlock the TDH Research and practice questions.
         </p>
       )}
     </div>
