@@ -23,6 +23,8 @@ import AdminToppersCopy from './AdminToppersCopy';
 import MyNotes from './MyNotes';
 import EconomyMaster from './EconomyMaster';
 import AdminEconomyMaster from './AdminEconomyMaster';
+import TdhResearch from './TdhResearch';
+import AdminTdhResearch from './AdminTdhResearch';
 import ComingSoon from './ComingSoon';
 import { TEST_TAB_LABEL } from '../lib/tabRouting';
 import McqFlow from './McqFlow';
@@ -109,6 +111,14 @@ export default function DashboardSection({ user, onLogout, activeTab, setActiveT
 
         {activeTab === 'admin_economy_master' && (
           <AdminEconomyMaster />
+        )}
+
+        {activeTab === 'pyq_tdh' && (
+          <TdhResearch />
+        )}
+
+        {activeTab === 'admin_pyq_tdh' && user?.isAdmin && (
+          <AdminTdhResearch />
         )}
 
         {activeTab === 'admin_test' && user?.isAdmin && (

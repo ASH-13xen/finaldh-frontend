@@ -13,6 +13,8 @@ const KNOWN_TABS = [
   'my_notes',
   'economy_master',
   'admin_economy_master',
+  'pyq_tdh',
+  'admin_pyq_tdh',
   'admin_test',
   'admin_toppers_copy',
   'buy_pdfs',
