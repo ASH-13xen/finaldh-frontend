@@ -8,9 +8,10 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/colla
 
 /* ------------------------------------------------------------- reading */
 
-// Body copy: reading font, 16–20px, ~1.75 leading, capped near 68 characters a line.
+// Body copy: reading font, 16–20px, ~1.75 leading. Line length follows the reader's
+// Focus/Wide choice (--tdh-measure).
 const READ = '[font-family:var(--tdh-read-font)] text-[length:var(--tdh-fs)] leading-[1.75]';
-const MEASURE = 'max-w-[68ch]';
+const MEASURE = 'max-w-[var(--tdh-measure,none)]';
 
 /* ------------------------------------------------------------------ text */
 
@@ -133,8 +134,10 @@ export function PyqBody({ text, lines = [], compact = false }) {
 /** Answer options. Once `answer` is known, the right one and a wrong pick are tinted. */
 export function AnswerOptions({ options, picked, answer, onPick, disabled, compact = false }) {
   const done = !!answer;
+  // Short options ("Only one", "1 and 2") sit two to a row on wide screens.
+  const short = !compact && options.every((o) => String(o.text || '').length <= 48);
   return (
-    <div role="radiogroup" className={cn('grid', compact ? 'gap-1.5' : 'gap-2')}>
+    <div role="radiogroup" className={cn('grid', compact ? 'gap-1.5' : 'gap-2.5', short && 'md:grid-cols-2')}>
       {options.map((o) => {
         const isAnswer = done && o.key === answer;
         const isWrongPick = done && o.key === picked && picked !== answer;

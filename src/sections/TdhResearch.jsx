@@ -22,7 +22,8 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
 // Reader preferences (text size + serif/sans), remembered per browser.
 const READER_KEY = 'tdh:reader';
-const loadReader = () => { try { return { size: 'md', font: 'serif', ...JSON.parse(localStorage.getItem(READER_KEY) || '{}') }; } catch { return { size: 'md', font: 'serif' }; } };
+const READER_DEFAULT = { size: 'md', font: 'serif', width: 'wide' };
+const loadReader = () => { try { return { ...READER_DEFAULT, ...JSON.parse(localStorage.getItem(READER_KEY) || '{}') }; } catch { return READER_DEFAULT; } };
 const saveReader = (v) => { try { localStorage.setItem(READER_KEY, JSON.stringify(v)); } catch { /* private mode */ } };
 
 export default function TdhResearch() {
@@ -240,7 +241,7 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
 
   return (
     <TooltipProvider delayDuration={250}>
-      <div style={readerVars(reader)} className="w-full max-w-[1720px] mx-auto px-4 sm:px-6 lg:px-8 2xl:px-12 py-5 sm:py-8 overflow-x-clip">
+      <div style={readerVars(reader)} className="w-full max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 overflow-x-clip">
         {/* heading */}
         <header className="mb-6 sm:mb-8 space-y-4">
           <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2.5 text-text-tertiary">
@@ -255,9 +256,9 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
           </div>
         </header>
 
-        <div className="grid items-start gap-6 lg:grid-cols-[264px_minmax(0,1fr)] lg:gap-8 xl:gap-10 2xl:grid-cols-[288px_minmax(0,1fr)] 2xl:gap-14">
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-8 xl:grid-cols-[minmax(0,1fr)_300px] xl:gap-10">
           {/* ------------------------------------------------ side panel */}
-          <aside className="lg:sticky lg:top-4 min-w-0">
+          <aside className="lg:order-2 lg:sticky lg:top-4 min-w-0">
             <div className="rounded-xl border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04)] lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto [scrollbar-width:thin]">
               {/* progress */}
               <div className="p-4 sm:p-5 space-y-4">
@@ -374,7 +375,7 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
               )}
 
               {/* reading preferences */}
-              <div className="flex items-center justify-between gap-3 border-t border-border-default px-4 py-3 sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border-default px-4 py-3 sm:px-5">
                 <span className="text-[12px] font-medium text-text-tertiary">Reading</span>
                 <div className="flex items-center gap-2">
                   <ToggleGroup type="single" value={reader.font} onValueChange={(v) => v && updateReader({ font: v })} aria-label="Reading font" className="rounded-md border border-border-default p-0.5">
@@ -384,6 +385,14 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
                   <ToggleGroup type="single" value={reader.size} onValueChange={(v) => v && updateReader({ size: v })} aria-label="Text size" className="items-baseline rounded-md border border-border-default p-0.5">
                     {[['sm', 'text-[11px]', 'Small text'], ['md', 'text-[13.5px]', 'Medium text'], ['lg', 'text-[16px]', 'Large text']].map(([v, cls, label]) => (
                       <ToggleGroupItem key={v} value={v} aria-label={label} className={cn('rounded-[5px] px-1.5 py-0.5 font-semibold leading-none data-[state=on]:bg-sunken data-[state=on]:text-text-primary', cls)}>A</ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </div>
+                <div className="flex w-full items-center justify-between gap-3">
+                  <span className="text-[12px] font-medium text-text-tertiary">Line width</span>
+                  <ToggleGroup type="single" value={reader.width} onValueChange={(v) => v && updateReader({ width: v })} aria-label="Line width" className="rounded-md border border-border-default p-0.5">
+                    {[['focus', 'Focus'], ['wide', 'Wide']].map(([v, label]) => (
+                      <ToggleGroupItem key={v} value={v} className="rounded-[5px] px-2 py-0.5 text-[12px] data-[state=on]:bg-sunken data-[state=on]:text-text-primary">{label}</ToggleGroupItem>
                     ))}
                   </ToggleGroup>
                 </div>
@@ -400,7 +409,7 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
           </aside>
 
           {/* ------------------------------------------------ reading column */}
-          <main className="min-w-0">
+          <main className="min-w-0 lg:order-1">
             {error && <p className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
 
             {q ? <QuestionView key={q._id} q={q} position={fullIndex + 1} total={total} busy={busy} onPick={pick} /> : (
@@ -408,7 +417,7 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
             )}
 
             {/* pager */}
-            <nav className={cn('mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border-default pt-6 pb-10', !q?.reveal && 'max-w-[900px]')}>
+            <nav className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border-default pt-6 pb-10">
               <Button variant="outline" disabled={idx <= 0} onClick={() => go(-1)}>
                 <ArrowLeft /> Previous
               </Button>
@@ -440,15 +449,9 @@ function QuestionView({ q, position, total, busy, onPick }) {
   const answerText = r && q.options.find((o) => o.key === r.answer)?.text;
 
   return (
-    <div className={cn(
-      'space-y-14',
-      r ? 'xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] xl:items-start xl:gap-10 xl:space-y-0 2xl:gap-14' : 'max-w-[900px]',
-    )}>
-      {/* the PYQ — pinned beside the reading on wide screens so its statements stay in view */}
-      <article className={cn(
-        'overflow-hidden rounded-xl border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04),0_12px_32px_-20px_rgba(31,26,20,0.12)]',
-        r && 'xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto [scrollbar-width:thin]',
-      )}>
+    <div className="space-y-14">
+      {/* the PYQ */}
+      <article className="overflow-hidden rounded-xl border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04),0_12px_32px_-20px_rgba(31,26,20,0.12)]">
         <div className="p-5 sm:p-8 lg:p-10">
           <p className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-text-tertiary">
             <span className="font-semibold text-text-primary">Question {position}<span className="font-normal text-text-tertiary"> / {total}</span></span>
@@ -471,7 +474,7 @@ function QuestionView({ q, position, total, busy, onPick }) {
       </article>
 
       {r ? (
-        <div className="min-w-0 space-y-14 xl:pt-1">
+        <div className="min-w-0 space-y-14">
           <Explanation title={r.title} blocks={r.explanation} />
           {(r.research.length > 0 || r.note.length > 0) && <hr className="border-border-default" />}
           <Research blocks={r.research} note={r.note} />
