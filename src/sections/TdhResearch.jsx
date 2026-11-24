@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, RotateCcw, Lock, Check, LayoutGrid, BookOpenText, Target, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, RotateCcw, Lock, Check, LayoutGrid, BookOpenText, Target, PanelRightClose, PanelRightOpen, Sparkles } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { getOverview, getSection, answerQuestion, resetSection } from '../lib/tdhApi';
 import { cn } from '../components/tdh/ui/utils';
@@ -9,7 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '../components/tdh/ui/toggle-group'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../components/tdh/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/tdh/ui/tooltip';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../components/tdh/ui/sheet';
-import { PyqBody, AnswerOptions, Verdict, Research, Practice, TypeMark, Ring } from '../components/tdh/reader/Reader';
+import { PyqBody, AnswerOptions, Verdict, Research, ResearchTeaser, Practice, TypeMark, Ring } from '../components/tdh/reader/Reader';
 import { useReadingFont, readerVars, useMediaQuery, useStickyTopOffset } from '../components/tdh/reader/readerPrefs';
 
 // PYQ & TDH Research — try the PYQ, see the answer, then read the TDH Research around
@@ -56,13 +56,36 @@ export default function TdhResearch() {
 
   return (
     <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-12 overflow-x-clip">
-      <header className="max-w-2xl space-y-3">
-        <p className="text-[11.5px] font-semibold uppercase tracking-[0.18em] text-brand">Practice · Read · Revise</p>
-        <h1 className="font-display text-[34px] sm:text-[44px] font-semibold leading-[1.08] tracking-[-0.02em] text-text-primary">PYQ &amp; TDH Research</h1>
-        <p className="text-[16px] leading-7 text-text-secondary">
-          Attempt each previous-year question, then read the TDH Research around it
-          and practice questions built from that research.
-        </p>
+      <header className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-teal-950 via-teal-900 to-teal-700 px-6 py-9 text-white shadow-[0_24px_60px_-30px_rgba(15,90,80,0.55)] sm:px-10 sm:py-12">
+        <span aria-hidden className="pointer-events-none absolute -right-24 -top-28 size-96 rounded-full bg-teal-300/20 blur-3xl" />
+        <span aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:linear-gradient(rgba(255,255,255,.7)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.7)_1px,transparent_1px)] [background-size:28px_28px]" />
+        <div className="relative max-w-3xl space-y-4">
+          <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-100 ring-1 ring-white/15">
+            <Sparkles className="size-3.5" /> The Dark Horse · Exclusive
+          </p>
+          <h1 className="font-display text-[36px] sm:text-[52px] font-semibold leading-[1.04] tracking-[-0.02em]">
+            <span className="text-teal-100/70">PYQ &amp;</span> TDH Research
+          </h1>
+          <p className="text-[16px] leading-7 text-teal-50/80 sm:text-[17px]">
+            Every previous-year question opens up into TDH Research — the facts, figures and
+            concepts around it that the next paper can ask — with practice questions built from it.
+          </p>
+        </div>
+        <ol className="relative mt-8 grid gap-2.5 sm:grid-cols-3">
+          {[
+            [Target, 'Attempt the PYQ', 'Answer or skip — the key is revealed.'],
+            [BookOpenText, 'Read the TDH Research', 'Topics, insights and key terms around it.', true],
+            [Check, 'Practice from it', 'Fresh MCQs written from the research.'],
+          ].map(([Icon, title, sub, star], i) => (
+            <li key={title} className={cn('flex items-start gap-3 rounded-xl px-4 py-3.5 ring-1', star ? 'bg-white text-teal-950 ring-white shadow-lg' : 'bg-white/10 ring-white/15')}>
+              <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', star ? 'bg-teal-700 text-white' : 'bg-white/10 text-teal-100')}><Icon className="size-4" /></span>
+              <span className="min-w-0">
+                <span className={cn('block text-[14.5px] font-semibold', star ? 'text-teal-950' : 'text-white')}>{i + 1}. {title}</span>
+                <span className={cn('block text-[12.5px] leading-5', star ? 'text-teal-900/70' : 'text-teal-50/70')}>{sub}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
       </header>
 
       {error && <p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
@@ -555,7 +578,7 @@ function QuestionView({ q, position, total, busy, onPick }) {
   const answerText = r && q.options.find((o) => o.key === r.answer)?.text;
 
   return (
-    <div className="space-y-14">
+    <div className="space-y-10">
       {/* the PYQ */}
       <article className="overflow-hidden rounded-xl border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04),0_12px_32px_-20px_rgba(31,26,20,0.12)]">
         <div className="p-5 sm:p-8 lg:p-10">
@@ -563,6 +586,11 @@ function QuestionView({ q, position, total, busy, onPick }) {
             <span className="font-semibold text-text-primary">Question {position}<span className="font-normal text-text-tertiary"> / {total}</span></span>
             {(q.examSource || q.year) && <><span className="text-border-default">|</span><span className="font-medium text-text-secondary">{q.examSource || q.year}</span></>}
             {q.type && <><span className="text-border-default">|</span><TypeMark type={q.type} /></>}
+            {q.hasResearch && (
+              <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-teal-800 ring-1 ring-teal-700/15 dark:bg-teal-950/50 dark:text-teal-200">
+                <BookOpenText className="size-3.5" /> TDH Research inside
+              </span>
+            )}
           </p>
           <PyqBody text={q.questionText} lines={q.lines} />
           <div className="mt-8">
@@ -576,17 +604,24 @@ function QuestionView({ q, position, total, busy, onPick }) {
             </div>
           )}
         </div>
-        {r && <Verdict picked={picked} correct={q.attempt.correct} answer={r.answer} answerText={answerText} />}
+        {r && (
+          <Verdict
+            picked={picked} correct={q.attempt.correct} answer={r.answer} answerText={answerText}
+            onResearch={r.research.length || r.note.length ? () => document.getElementById('tdh-sec-research')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined}
+          />
+        )}
       </article>
 
       {r ? (
         <div className="min-w-0 space-y-14">
-          <Research blocks={r.research} note={r.note} />
+          <Research blocks={r.research} note={r.note} practiceCount={r.practice.length} />
           <Practice items={r.practice} />
         </div>
+      ) : q.hasResearch ? (
+        <ResearchTeaser teaser={q.teaser} onSkip={() => onPick('')} busy={busy} />
       ) : (
         <p className="flex items-center justify-center gap-2 text-[13px] text-text-tertiary">
-          <Lock className="size-3.5" /> Answer to unlock the TDH Research and practice questions.
+          <Lock className="size-3.5" /> Answer to unlock the practice questions.
         </p>
       )}
     </div>

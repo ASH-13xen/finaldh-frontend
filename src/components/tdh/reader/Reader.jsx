@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, X, Eye, ChevronDown, Lightbulb, BookOpenText, Target, ListChecks, CircleSlash } from 'lucide-react';
+import { Check, X, Eye, ChevronDown, Lightbulb, Target, ListChecks, CircleSlash, Sparkles, Lock, ArrowDown } from 'lucide-react';
 import { cn } from '../ui/utils';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 
@@ -181,13 +181,13 @@ export function AnswerOptions({ options, picked, answer, onPick, disabled, compa
 }
 
 /** Result strip at the foot of the question card. */
-export function Verdict({ picked, correct, answer, answerText }) {
+export function Verdict({ picked, correct, answer, answerText, onResearch }) {
   const kind = !picked ? 'seen' : correct ? 'right' : 'wrong';
   const Icon = { seen: Eye, right: Check, wrong: X }[kind];
   return (
     <div
       className={cn(
-        'flex items-start gap-3 border-t px-5 py-4 sm:px-8',
+        'flex flex-wrap items-start gap-3 border-t px-5 py-4 sm:px-8',
         kind === 'right' && 'border-emerald-600/15 bg-emerald-50/60 dark:bg-emerald-950/20',
         kind === 'wrong' && 'border-rose-600/15 bg-rose-50/60 dark:bg-rose-950/20',
         kind === 'seen' && 'border-border-default bg-surface-raised',
@@ -211,6 +211,15 @@ export function Verdict({ picked, correct, answer, answerText }) {
           Answer <span className="font-semibold text-text-primary">({answer})</span> {answerText}
         </p>
       </div>
+      {onResearch && (
+        <button
+          type="button"
+          onClick={onResearch}
+          className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-2 self-center rounded-lg bg-teal-800 px-4 py-2 text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-teal-700 dark:bg-teal-600 dark:hover:bg-teal-500"
+        >
+          Read the TDH Research <ArrowDown className="size-4" />
+        </button>
+      )}
     </div>
   );
 }
@@ -278,67 +287,154 @@ export function Explanation({ title, blocks }) {
 
 /* --------------------------------------------------------- TDH research */
 
+// TDH Research is the product's signature content, so it gets its own branded panel:
+// a deep-teal masthead, numbered research cards and an "insight" note, instead of
+// plain text on the page background.
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 function ResearchBlock({ block, index }) {
   const [open, setOpen] = useState(true);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="border-b border-border-default last:border-b-0">
-      <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-3 py-4 text-left">
-        <span className="font-display text-[14px] tabular-nums text-teal-700/70 dark:text-teal-300/70">{String(index + 1).padStart(2, '0')}</span>
-        <span className="min-w-0 flex-1 text-[length:calc(var(--tdh-fs)+0.5px)] font-semibold leading-snug text-text-primary group-hover:text-teal-800 dark:group-hover:text-teal-200">{block.heading || 'Research'}</span>
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="group/blk relative overflow-hidden rounded-xl border border-teal-900/10 bg-surface shadow-[0_1px_2px_rgba(15,60,55,0.05)] transition-shadow hover:shadow-[0_6px_24px_-12px_rgba(15,90,80,0.35)] dark:border-teal-300/10"
+    >
+      <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-teal-500 to-teal-700" />
+      <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-4 py-4 pl-6 pr-5 text-left sm:pl-7">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-teal-50 font-display text-[15px] font-semibold tabular-nums text-teal-800 ring-1 ring-teal-700/10 dark:bg-teal-950/50 dark:text-teal-200 dark:ring-teal-300/15">
+          {String(index + 1).padStart(2, '0')}
+        </span>
+        <span className="min-w-0 flex-1 font-display text-[length:calc(var(--tdh-fs)+3px)] font-semibold leading-snug text-text-primary group-hover:text-teal-800 dark:group-hover:text-teal-200">
+          {block.heading || 'Research'}
+        </span>
         <ChevronDown className={cn('size-4 shrink-0 text-text-tertiary transition-transform duration-200', open && 'rotate-180')} />
       </CollapsibleTrigger>
-      <CollapsibleContent className="pb-5 sm:pl-8">
+      <CollapsibleContent className="pb-6 pl-6 pr-5 sm:pl-[4.75rem] sm:pr-8">
         <Points points={block.points} tone="research" />
       </CollapsibleContent>
     </Collapsible>
   );
 }
 
-export function Research({ blocks, note }) {
+function Masthead({ counts, compact = false }) {
+  return (
+    <div className="relative overflow-hidden bg-gradient-to-br from-teal-950 via-teal-900 to-teal-700 px-6 py-7 text-white sm:px-10 sm:py-9">
+      {/* soft light + fine grid, purely decorative */}
+      <span aria-hidden className="pointer-events-none absolute -right-24 -top-28 size-80 rounded-full bg-teal-300/20 blur-3xl" />
+      <span aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:linear-gradient(rgba(255,255,255,.7)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.7)_1px,transparent_1px)] [background-size:28px_28px]" />
+      <div className="relative flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+        <div className="min-w-0 space-y-3">
+          <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-100 ring-1 ring-white/15">
+            <Sparkles className="size-3.5" strokeWidth={2.25} /> The Dark Horse · Exclusive
+          </p>
+          <h2 id="tdh-research" className={cn('font-display font-semibold leading-[1.05] tracking-[-0.02em]', compact ? 'text-[28px] sm:text-[34px]' : 'text-[34px] sm:text-[44px]')}>
+            TDH Research
+          </h2>
+          <p className="max-w-2xl text-[15px] leading-relaxed text-teal-50/80 sm:text-[16px]">
+            Beyond the question — the facts, figures and concepts around this PYQ that the next paper can ask.
+          </p>
+        </div>
+        {counts && (
+          <dl className="flex shrink-0 gap-2.5">
+            {counts.filter(([n]) => n > 0).map(([n, label]) => (
+              <div key={label} className="min-w-[5.5rem] rounded-xl bg-white/10 px-4 py-2.5 ring-1 ring-white/15 backdrop-blur-sm">
+                <dt className="sr-only">{label}</dt>
+                <dd className="font-display text-[26px] font-semibold leading-none tabular-nums">{n}</dd>
+                <dd className="mt-1 text-[11.5px] font-medium uppercase tracking-[0.12em] text-teal-100/75">{label}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Research({ blocks, note, practiceCount = 0 }) {
   const terms = useMemo(() => keyTerms([...blocks, { points: note }]), [blocks, note]);
   if (!blocks.length && !note.length) return null;
   return (
-    <section id="tdh-sec-research" aria-labelledby="tdh-research" className="scroll-mt-[calc(var(--tdh-top,0px)+1.5rem)] space-y-6">
-      <header className="flex items-start gap-3.5">
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-teal-700 text-white dark:bg-teal-600">
-          <BookOpenText className="size-[18px]" strokeWidth={2} />
-        </span>
-        <div className="min-w-0">
-          <h2 id="tdh-research" className="font-display text-[24px] sm:text-[26px] font-semibold leading-tight tracking-[-0.01em] text-text-primary">TDH Research</h2>
-          <p className="mt-0.5 text-[14px] text-text-tertiary">Beyond the question — what else to know around this topic.</p>
-        </div>
-      </header>
+    <section
+      id="tdh-sec-research"
+      aria-labelledby="tdh-research"
+      className="scroll-mt-[calc(var(--tdh-top,0px)+1.5rem)] overflow-hidden rounded-2xl border border-teal-900/15 bg-teal-50/40 shadow-[0_2px_4px_rgba(15,60,55,0.04),0_24px_60px_-30px_rgba(15,90,80,0.45)] dark:border-teal-300/15 dark:bg-teal-950/15"
+    >
+      <Masthead counts={[[blocks.length, blocks.length === 1 ? 'Topic' : 'Topics'], [note.length, note.length === 1 ? 'Insight' : 'Insights'], [practiceCount, 'Practice']]} />
 
-      {blocks.length > 0 && (
-        <div className="border-t border-border-default">
-          {blocks.map((b, i) => <ResearchBlock key={i} block={b} index={i} />)}
-        </div>
-      )}
+      <div className="space-y-6 p-4 sm:p-8 lg:p-10">
+        {blocks.length > 0 && (
+          <div className="space-y-3.5">
+            {blocks.map((b, i) => <ResearchBlock key={i} block={b} index={i} />)}
+          </div>
+        )}
 
-      {note.length > 0 && (
-        <aside className="rounded-lg border border-amber-200/70 bg-amber-50/60 px-5 py-4 dark:border-amber-900/50 dark:bg-amber-950/20">
-          <Eyebrow icon={Lightbulb} className="mb-3 text-amber-800 dark:text-amber-300">Additional note</Eyebrow>
-          <ul className={cn('space-y-3', MEASURE)}>
-            {note.map((p, i) => (
-              <li key={i} className={cn('flex gap-3 text-amber-950/85 dark:text-amber-50/85', READ, 'text-[length:calc(var(--tdh-fs)-1px)]')}>
-                <span className="mt-[0.8em] size-[5px] shrink-0 rounded-full bg-amber-500" />
-                <span className="min-w-0"><Rich text={p} tone="note" /></span>
-              </li>
-            ))}
-          </ul>
-        </aside>
-      )}
+        {note.length > 0 && (
+          <aside className="relative overflow-hidden rounded-xl border border-amber-300/50 bg-gradient-to-br from-amber-50 to-orange-50/60 px-6 py-5 sm:px-8 sm:py-6 dark:border-amber-800/50 dark:from-amber-950/30 dark:to-orange-950/20">
+            <Eyebrow icon={Lightbulb} className="mb-3.5 text-amber-800 dark:text-amber-300">TDH Insight · beyond the syllabus line</Eyebrow>
+            <ul className={cn('space-y-3', MEASURE)}>
+              {note.map((p, i) => (
+                <li key={i} className={cn('flex gap-3 text-amber-950/85 dark:text-amber-50/85', READ, 'text-[length:calc(var(--tdh-fs)-1px)]')}>
+                  <span className="mt-[0.8em] size-[5px] shrink-0 rounded-full bg-amber-500" />
+                  <span className="min-w-0"><Rich text={p} tone="note" /></span>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
 
-      {terms.length > 2 && (
-        <div className="space-y-2.5">
-          <p className="text-[11.5px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">Quick revision · key terms</p>
-          <ul className="flex flex-wrap gap-x-1.5 gap-y-2 text-[13.5px]">
-            {terms.map((t) => (
-              <li key={t} className="rounded-md border border-border-default bg-surface px-2 py-0.5 text-text-secondary">{t}</li>
-            ))}
-          </ul>
+        {terms.length > 2 && (
+          <div className="rounded-xl border border-teal-900/10 bg-surface px-6 py-5 sm:px-8 dark:border-teal-300/10">
+            <Eyebrow icon={ListChecks} className="mb-3 text-teal-800 dark:text-teal-300">Quick revision · key terms</Eyebrow>
+            <ul className="flex flex-wrap gap-2 text-[13.5px]">
+              {terms.map((t) => (
+                <li key={t} className="rounded-full bg-teal-50 px-3 py-1 font-medium text-teal-900 ring-1 ring-teal-700/15 dark:bg-teal-950/50 dark:text-teal-100 dark:ring-teal-300/15">{t}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Before the answer: a locked preview so students see TDH Research is coming. */
+export function ResearchTeaser({ teaser, onSkip, busy }) {
+  const t = teaser || {};
+  const bits = [
+    t.research ? plural(t.research, 'research topic') : null,
+    t.note ? plural(t.note, 'insight') : null,
+    t.practice ? plural(t.practice, 'practice question') : null,
+  ].filter(Boolean);
+  return (
+    <section aria-label="TDH Research (locked)" className="overflow-hidden rounded-2xl border border-teal-900/15 shadow-[0_24px_60px_-34px_rgba(15,90,80,0.45)] dark:border-teal-300/15">
+      <Masthead compact />
+      <div className="relative bg-teal-50/40 p-4 sm:p-8 dark:bg-teal-950/15">
+        {/* placeholder cards, blurred */}
+        <div aria-hidden className="space-y-3 blur-[3px] select-none">
+          {[0.62, 0.48, 0.55].map((w, i) => (
+            <div key={i} className="flex items-center gap-4 rounded-xl border border-teal-900/10 bg-surface px-6 py-4">
+              <span className="size-9 rounded-lg bg-teal-100 dark:bg-teal-900/50" />
+              <span className="h-3.5 rounded-full bg-teal-900/15 dark:bg-teal-100/15" style={{ width: `${w * 100}%` }} />
+            </div>
+          ))}
         </div>
-      )}
+        <div className="absolute inset-0 grid place-items-center p-4">
+          <div className="max-w-md rounded-xl border border-teal-900/10 bg-surface/95 px-6 py-5 text-center shadow-lg backdrop-blur dark:border-teal-300/15">
+            <span className="mx-auto mb-2.5 grid size-9 place-items-center rounded-full bg-teal-700 text-white"><Lock className="size-4" /></span>
+            <p className="font-display text-[18px] font-semibold text-text-primary">Answer the PYQ to unlock</p>
+            <p className="mt-1 text-[14px] leading-6 text-text-secondary">
+              {bits.length ? <>{bits.join(' · ')} waiting for you.</> : 'The TDH Research for this question is waiting for you.'}
+            </p>
+            {onSkip && (
+              <button type="button" onClick={onSkip} disabled={busy} className="mt-3 cursor-pointer text-[13px] font-semibold text-teal-700 hover:underline disabled:opacity-50 dark:text-teal-300">
+                Skip the question and read it now →
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
     </section>
   );
 }
