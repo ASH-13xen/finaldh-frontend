@@ -215,9 +215,9 @@ export function Verdict({ picked, correct, answer, answerText, onResearch }) {
         <button
           type="button"
           onClick={onResearch}
-          className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-2 self-center rounded-lg bg-teal-800 px-4 py-2 text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-teal-700 dark:bg-teal-600 dark:hover:bg-teal-500"
+          className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-2 self-center rounded-lg bg-teal-800 lg:hidden px-4 py-2 text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-teal-700 dark:bg-teal-600 dark:hover:bg-teal-500"
         >
-          Read the TDH Research <ArrowDown className="size-4" />
+          Read the TDH Research <ArrowDown className="size-4 lg:hidden" />
         </button>
       )}
     </div>
@@ -320,7 +320,7 @@ function ResearchBlock({ block, index }) {
 
 function Masthead({ counts, compact = false }) {
   return (
-    <div className="relative overflow-hidden bg-gradient-to-br from-teal-950 via-teal-900 to-teal-700 px-6 py-7 text-white sm:px-10 sm:py-9">
+    <div className="relative overflow-hidden bg-gradient-to-br from-teal-950 via-teal-900 to-teal-700 px-6 py-7 text-white sm:px-8 sm:py-8">
       {/* soft light + fine grid, purely decorative */}
       <span aria-hidden className="pointer-events-none absolute -right-24 -top-28 size-80 rounded-full bg-teal-300/20 blur-3xl" />
       <span aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:linear-gradient(rgba(255,255,255,.7)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.7)_1px,transparent_1px)] [background-size:28px_28px]" />
@@ -329,7 +329,7 @@ function Masthead({ counts, compact = false }) {
           <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-100 ring-1 ring-white/15">
             <Sparkles className="size-3.5" strokeWidth={2.25} /> The Dark Horse · Exclusive
           </p>
-          <h2 id="tdh-research" className={cn('font-display font-semibold leading-[1.05] tracking-[-0.02em]', compact ? 'text-[28px] sm:text-[34px]' : 'text-[34px] sm:text-[44px]')}>
+          <h2 id="tdh-research" className={cn('font-display font-semibold leading-[1.05] tracking-[-0.02em]', compact ? 'text-[28px] sm:text-[32px]' : 'text-[32px] xl:text-[38px]')}>
             TDH Research
           </h2>
           <p className="max-w-2xl text-[15px] leading-relaxed text-teal-50/80 sm:text-[16px]">
@@ -363,7 +363,7 @@ export function Research({ blocks, note, practiceCount = 0 }) {
     >
       <Masthead counts={[[blocks.length, blocks.length === 1 ? 'Topic' : 'Topics'], [note.length, note.length === 1 ? 'Insight' : 'Insights'], [practiceCount, 'Practice']]} />
 
-      <div className="space-y-6 p-4 sm:p-8 lg:p-10">
+      <div className="space-y-6 p-4 sm:p-6 xl:p-8">
         {blocks.length > 0 && (
           <div className="space-y-3.5">
             {blocks.map((b, i) => <ResearchBlock key={i} block={b} index={i} />)}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, RotateCcw, Lock, Check, LayoutGrid, BookOpenText, Target, PanelRightClose, PanelRightOpen, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, RotateCcw, Lock, Check, LayoutGrid, BookOpenText, Target, Sparkles } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import { getOverview, getSection, answerQuestion, resetSection } from '../lib/tdhApi';
 import { cn } from '../components/tdh/ui/utils';
@@ -10,7 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../componen
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/tdh/ui/tooltip';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../components/tdh/ui/sheet';
 import { PyqBody, AnswerOptions, Verdict, Research, ResearchTeaser, Practice, TypeMark, Ring } from '../components/tdh/reader/Reader';
-import { useReadingFont, readerVars, useMediaQuery, useStickyTopOffset } from '../components/tdh/reader/readerPrefs';
+import { useReadingFont, readerVars, useStickyTopOffset } from '../components/tdh/reader/readerPrefs';
 
 // PYQ & TDH Research — try the PYQ, see the answer, then read the TDH Research around
 // it, and answer the practice MCQs written from that research. One question per screen.
@@ -24,7 +24,6 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 // Reader preferences (text size + serif/sans), remembered per browser.
 const READER_KEY = 'tdh:reader';
 const NAV_KEY = 'tdh:navOpen';
-const SIDEBAR_KEY = 'tdh:sidebar'; // desktop sidebar shown/hidden
 const READER_DEFAULT = { size: 'md', font: 'serif', width: 'wide' };
 const loadReader = () => { try { return { ...READER_DEFAULT, ...JSON.parse(localStorage.getItem(READER_KEY) || '{}') }; } catch { return READER_DEFAULT; } };
 const saveReader = (v) => { try { localStorage.setItem(READER_KEY, JSON.stringify(v)); } catch { /* private mode */ } };
@@ -196,16 +195,9 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
     } catch { /* private mode */ }
     return typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches;
   });
-  // Desktop: the whole right sidebar can be hidden (remembered). Phones: it's a drawer instead.
-  const isDesktop = useMediaQuery('(min-width: 1024px)');
+  // The question navigator lives in a slide-out drawer on every screen size, so the page
+  // keeps two areas: the PYQ and its TDH Research side by side.
   const topOffset = useStickyTopOffset();
-  const [sidebarOpen, setSidebarOpen] = useState(() => {
-    try { return localStorage.getItem(SIDEBAR_KEY) !== '0'; } catch { return true; }
-  });
-  const setSidebar = (open) => {
-    setSidebarOpen(open);
-    try { localStorage.setItem(SIDEBAR_KEY, open ? '1' : '0'); } catch { /* private mode */ }
-  };
   const [drawerOpen, setDrawerOpen] = useState(false);
   const toggleNav = (open) => {
     setNavOpen(open);
@@ -303,16 +295,6 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
           </div>
         ) : (
           <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-tertiary">Navigator</span>
-        )}
-        {!inDrawer && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" onClick={() => setSidebar(false)} aria-label="Hide sidebar" className="-mr-2 size-8 text-text-tertiary">
-                <PanelRightClose />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="left">Hide sidebar</TooltipContent>
-          </Tooltip>
         )}
       </div>
           {/* progress */}
@@ -468,7 +450,7 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
 
   return (
     <TooltipProvider delayDuration={250}>
-      <div style={{ ...readerVars(reader), '--tdh-top': `${topOffset}px` }} className="w-full max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 sm:pt-8 lg:pb-8 overflow-x-clip">
+      <div style={{ ...readerVars(reader), '--tdh-top': `${topOffset}px` }} className="w-full max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-8 sm:pt-8 overflow-x-clip">
         {/* heading */}
         <header className="mb-6 sm:mb-8 space-y-4">
           <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2.5 text-text-tertiary">
@@ -483,44 +465,33 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
           </div>
         </header>
 
-        <div className={cn(
-          'grid items-start gap-6 lg:transition-[grid-template-columns,column-gap] lg:duration-300 lg:ease-out motion-reduce:transition-none',
-          sidebarOpen
-            ? 'lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-x-8 xl:grid-cols-[minmax(0,1fr)_300px] xl:gap-x-10'
-            : 'lg:grid-cols-[minmax(0,1fr)_0px] lg:gap-x-0',
-        )}>
-          {/* ------------------------------------------------ side panel */}
-          {/* ------------------------------------------------ side panel (desktop) */}
-          {isDesktop && (
-            <aside
-              aria-label="Question navigator"
-              inert={!sidebarOpen}
-              style={{ top: 'calc(var(--tdh-top, 0px) + 1rem)' }}
-              className={cn(
-                'order-2 sticky min-w-0 overflow-hidden transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none',
-                sidebarOpen ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-6 opacity-0',
-              )}
-            >
-              <div className="w-[280px] xl:w-[300px]">{renderPanel(false)}</div>
-            </aside>
-          )}
-
-          {/* ------------------------------------------------ reading column */}
-          <main className="min-w-0 lg:order-1">
-            {/* desktop: bring the hidden sidebar back */}
-            {isDesktop && !sidebarOpen && (
-              <div className="pointer-events-none sticky z-10 -mb-12 flex justify-end p-3" style={{ top: 'calc(var(--tdh-top, 0px) + 0.75rem)' }}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button variant="outline" size="sm" onClick={() => setSidebar(true)} aria-label="Show sidebar" className="pointer-events-auto bg-surface shadow-sm">
-                      <PanelRightOpen />
-                      <span className="tabular-nums">{q ? fullIndex + 1 : '–'}/{total}</span>
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="left">Show sidebar</TooltipContent>
-                </Tooltip>
+        {/* slim bar: position, progress, prev/next and the question drawer */}
+        <div className="sticky z-20 -mx-4 mb-6 border-y border-border-default bg-page/90 px-4 py-2.5 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8" style={{ top: 'var(--tdh-top, 0px)' }}>
+          <div className="flex items-center gap-3">
+            <Button variant="outline" size="sm" onClick={() => setDrawerOpen(true)} className="bg-surface">
+              <LayoutGrid /> Questions
+            </Button>
+            <span className="text-[13.5px] font-semibold tabular-nums text-text-primary">
+              Q {q ? fullIndex + 1 : '–'}<span className="font-normal text-text-tertiary"> / {total}</span>
+            </span>
+            <div className="hidden min-w-0 flex-1 items-center gap-3 sm:flex">
+              <div className="flex h-1.5 w-full max-w-md overflow-hidden rounded-full bg-sunken" role="progressbar" aria-label="Questions attempted" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+                <div className="h-full bg-brand transition-[width] duration-500" style={{ width: `${pct(correct, total)}%` }} />
+                <div className="h-full bg-rose-400/80 transition-[width] duration-500" style={{ width: `${pct(wrong, total)}%` }} />
+                <div className="h-full bg-text-tertiary/30 transition-[width] duration-500" style={{ width: `${pct(done - correct - wrong, total)}%` }} />
               </div>
-            )}
+              <span className="shrink-0 text-[12.5px] tabular-nums text-text-tertiary">
+                {done} done{done ? ` · ${pct(correct, done)}% correct` : ''}
+              </span>
+            </div>
+            <div className="ml-auto flex items-center gap-1.5">
+              <Button variant="ghost" size="icon" disabled={idx <= 0} onClick={() => go(-1)} aria-label="Previous question" className="size-8"><ArrowLeft /></Button>
+              <Button variant="ghost" size="icon" disabled={idx >= list.length - 1} onClick={() => go(1)} aria-label="Next question" className="size-8"><ArrowRight /></Button>
+            </div>
+          </div>
+        </div>
+
+        <main className="min-w-0">
             {error && <p className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
 
             {q ? <QuestionView key={q._id} q={q} position={fullIndex + 1} total={total} busy={busy} onPick={pick} /> : (
@@ -547,26 +518,12 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
                 <Button onClick={onBack}><Check /> Finish</Button>
               )}
             </nav>
-          </main>
-        </div>
+        </main>
 
-        {/* phones & tablets: navigator as a slide-out drawer */}
-        {!isDesktop && (
-          <>
-            <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-              <SheetContent>{renderPanel(true)}</SheetContent>
-            </Sheet>
-            <Button
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Open question navigator"
-              className="fixed bottom-4 right-4 z-40 h-11 rounded-full pl-3.5 pr-4 shadow-[0_6px_20px_-6px_rgba(13,122,86,0.55)]"
-            >
-              <PanelRightOpen />
-              <span className="tabular-nums">Q {q ? fullIndex + 1 : '–'}/{total}</span>
-              <span className="text-[12px] font-normal opacity-80 tabular-nums">· {done} done</span>
-            </Button>
-          </>
-        )}
+        {/* question navigator: slide-out drawer on every screen */}
+        <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <SheetContent>{renderPanel(true)}</SheetContent>
+        </Sheet>
       </div>
     </TooltipProvider>
   );
@@ -579,9 +536,10 @@ function QuestionView({ q, position, total, busy, onPick }) {
 
   return (
     <div className="space-y-10">
-      {/* the PYQ */}
-      <article className="overflow-hidden rounded-xl border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04),0_12px_32px_-20px_rgba(31,26,20,0.12)]">
-        <div className="p-5 sm:p-8 lg:p-10">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] xl:gap-8">
+      {/* the PYQ — stays in view while the research beside it is read */}
+      <article className="overflow-hidden rounded-xl lg:sticky lg:top-[calc(var(--tdh-top,0px)+4.5rem)] lg:max-h-[calc(100vh-var(--tdh-top,0px)-5.5rem)] lg:overflow-y-auto lg:[scrollbar-width:thin] border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04),0_12px_32px_-20px_rgba(31,26,20,0.12)]">
+        <div className="p-5 sm:p-8">
           <p className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-text-tertiary">
             <span className="font-semibold text-text-primary">Question {position}<span className="font-normal text-text-tertiary"> / {total}</span></span>
             {(q.examSource || q.year) && <><span className="text-border-default">|</span><span className="font-medium text-text-secondary">{q.examSource || q.year}</span></>}
@@ -612,18 +570,18 @@ function QuestionView({ q, position, total, busy, onPick }) {
         )}
       </article>
 
-      {r ? (
-        <div className="min-w-0 space-y-14">
-          <Research blocks={r.research} note={r.note} practiceCount={r.practice.length} />
-          <Practice items={r.practice} />
-        </div>
-      ) : q.hasResearch ? (
+      {r && (r.research.length > 0 || r.note.length > 0) ? (
+        <Research blocks={r.research} note={r.note} practiceCount={r.practice.length} />
+      ) : !r && q.hasResearch ? (
         <ResearchTeaser teaser={q.teaser} onSkip={() => onPick('')} busy={busy} />
       ) : (
-        <p className="flex items-center justify-center gap-2 text-[13px] text-text-tertiary">
-          <Lock className="size-3.5" /> Answer to unlock the practice questions.
+        <p className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-border-default py-16 text-[13px] text-text-tertiary">
+          {r ? 'No TDH Research for this question yet.' : <><Lock className="size-3.5" /> Answer to unlock the practice questions.</>}
         </p>
       )}
+      </div>
+
+      {r && <Practice items={r.practice} />}
     </div>
   );
 }
