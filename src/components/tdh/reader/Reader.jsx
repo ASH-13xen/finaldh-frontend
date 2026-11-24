@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, X, Eye, ChevronDown, Lightbulb, Target, ListChecks, CircleSlash, Sparkles, Lock, ArrowDown } from 'lucide-react';
+import { Check, X, Eye, ChevronDown, Lightbulb, BookOpenText, Target, ListChecks, CircleSlash, Sparkles, Lock, ArrowDown } from 'lucide-react';
 import { cn } from '../ui/utils';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 
@@ -319,35 +319,38 @@ function ResearchBlock({ block, index }) {
 }
 
 function Masthead({ counts, compact = false }) {
+  // Light header: a teal accent strip and teal title on the panel's own surface.
   return (
-    <div className="relative overflow-hidden bg-gradient-to-br from-teal-950 via-teal-900 to-teal-700 px-6 py-7 text-white sm:px-8 sm:py-8">
-      {/* soft light + fine grid, purely decorative */}
-      <span aria-hidden className="pointer-events-none absolute -right-24 -top-28 size-80 rounded-full bg-teal-300/20 blur-3xl" />
-      <span aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:linear-gradient(rgba(255,255,255,.7)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.7)_1px,transparent_1px)] [background-size:28px_28px]" />
-      <div className="relative flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-        <div className="min-w-0 space-y-3">
-          <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-100 ring-1 ring-white/15">
-            <Sparkles className="size-3.5" strokeWidth={2.25} /> The Dark Horse · Exclusive
-          </p>
-          <h2 id="tdh-research" className={cn('font-display font-semibold leading-[1.05] tracking-[-0.02em]', compact ? 'text-[28px] sm:text-[32px]' : 'text-[32px] xl:text-[38px]')}>
-            TDH Research
-          </h2>
-          <p className="max-w-2xl text-[15px] leading-relaxed text-teal-50/80 sm:text-[16px]">
-            Beyond the question — the facts, figures and concepts around this PYQ that the next paper can ask.
-          </p>
+    <div className="relative border-b border-teal-900/10 bg-surface px-5 pb-5 pt-6 sm:px-7 dark:border-teal-300/10">
+      <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-teal-600 via-teal-500 to-emerald-400" />
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700 ring-1 ring-teal-700/15 dark:bg-teal-950/50 dark:text-teal-300 dark:ring-teal-300/20">
+            <BookOpenText className="size-5" strokeWidth={2} />
+          </span>
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.18em] text-teal-700 dark:text-teal-300">
+              <Sparkles className="size-3" strokeWidth={2.25} /> The Dark Horse · Exclusive
+            </p>
+            <h2 id="tdh-research" className={cn('font-display font-semibold leading-tight tracking-[-0.015em] text-teal-950 dark:text-teal-50', compact ? 'text-[24px] sm:text-[26px]' : 'text-[26px] xl:text-[30px]')}>
+              TDH Research
+            </h2>
+          </div>
         </div>
         {counts && (
-          <dl className="flex shrink-0 gap-2.5">
+          <dl className="flex shrink-0 flex-wrap gap-1.5">
             {counts.filter(([n]) => n > 0).map(([n, label]) => (
-              <div key={label} className="min-w-[5.5rem] rounded-xl bg-white/10 px-4 py-2.5 ring-1 ring-white/15 backdrop-blur-sm">
-                <dt className="sr-only">{label}</dt>
-                <dd className="font-display text-[26px] font-semibold leading-none tabular-nums">{n}</dd>
-                <dd className="mt-1 text-[11.5px] font-medium uppercase tracking-[0.12em] text-teal-100/75">{label}</dd>
+              <div key={label} className="inline-flex items-baseline gap-1.5 rounded-full bg-teal-50 px-3 py-1 ring-1 ring-teal-700/10 dark:bg-teal-950/50 dark:ring-teal-300/15">
+                <dd className="text-[14px] font-semibold tabular-nums text-teal-900 dark:text-teal-100">{n}</dd>
+                <dt className="text-[12px] font-medium text-teal-800/70 dark:text-teal-200/70">{label}</dt>
               </div>
             ))}
           </dl>
         )}
       </div>
+      <p className="mt-3 text-[14.5px] leading-relaxed text-text-secondary">
+        Beyond the question — the facts, figures and concepts around this PYQ that the next paper can ask.
+      </p>
     </div>
   );
 }
@@ -361,7 +364,7 @@ export function Research({ blocks, note, practiceCount = 0 }) {
       aria-labelledby="tdh-research"
       className="scroll-mt-[calc(var(--tdh-top,0px)+1.5rem)] overflow-hidden rounded-2xl border border-teal-900/15 bg-teal-50/40 shadow-[0_2px_4px_rgba(15,60,55,0.04),0_24px_60px_-30px_rgba(15,90,80,0.45)] dark:border-teal-300/15 dark:bg-teal-950/15"
     >
-      <Masthead counts={[[blocks.length, blocks.length === 1 ? 'Topic' : 'Topics'], [note.length, note.length === 1 ? 'Insight' : 'Insights'], [practiceCount, 'Practice']]} />
+      <Masthead counts={[[blocks.length, blocks.length === 1 ? 'topic' : 'topics'], [note.length, note.length === 1 ? 'insight' : 'insights'], [practiceCount, 'practice']]} />
 
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
         {blocks.length > 0 && (

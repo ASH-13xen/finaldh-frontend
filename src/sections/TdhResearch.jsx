@@ -55,32 +55,31 @@ export default function TdhResearch() {
 
   return (
     <div className="w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-12 overflow-x-clip">
-      <header className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-teal-950 via-teal-900 to-teal-700 px-6 py-9 text-white shadow-[0_24px_60px_-30px_rgba(15,90,80,0.55)] sm:px-10 sm:py-12">
-        <span aria-hidden className="pointer-events-none absolute -right-24 -top-28 size-96 rounded-full bg-teal-300/20 blur-3xl" />
-        <span aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:linear-gradient(rgba(255,255,255,.7)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.7)_1px,transparent_1px)] [background-size:28px_28px]" />
-        <div className="relative max-w-3xl space-y-4">
-          <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-100 ring-1 ring-white/15">
+      <header className="relative overflow-hidden rounded-2xl border border-teal-900/10 bg-surface px-6 pb-7 pt-8 shadow-[0_1px_2px_rgba(15,60,55,0.04),0_18px_44px_-30px_rgba(15,90,80,0.35)] sm:px-10 sm:pb-9 sm:pt-10 dark:border-teal-300/10">
+        <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-teal-600 via-teal-500 to-emerald-400" />
+        <div className="max-w-3xl space-y-3.5">
+          <p className="inline-flex items-center gap-2 rounded-full bg-teal-50 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-700 ring-1 ring-teal-700/15 dark:bg-teal-950/50 dark:text-teal-300">
             <Sparkles className="size-3.5" /> The Dark Horse · Exclusive
           </p>
-          <h1 className="font-display text-[36px] sm:text-[52px] font-semibold leading-[1.04] tracking-[-0.02em]">
-            <span className="text-teal-100/70">PYQ &amp;</span> TDH Research
+          <h1 className="font-display text-[36px] sm:text-[48px] font-semibold leading-[1.05] tracking-[-0.02em] text-text-primary">
+            PYQ &amp; <span className="text-teal-700 dark:text-teal-300">TDH Research</span>
           </h1>
-          <p className="text-[16px] leading-7 text-teal-50/80 sm:text-[17px]">
+          <p className="text-[16px] leading-7 text-text-secondary sm:text-[17px]">
             Every previous-year question opens up into TDH Research — the facts, figures and
             concepts around it that the next paper can ask — with practice questions built from it.
           </p>
         </div>
-        <ol className="relative mt-8 grid gap-2.5 sm:grid-cols-3">
+        <ol className="mt-7 grid gap-2.5 sm:grid-cols-3">
           {[
             [Target, 'Attempt the PYQ', 'Answer or skip — the key is revealed.'],
             [BookOpenText, 'Read the TDH Research', 'Topics, insights and key terms around it.', true],
             [Check, 'Practice from it', 'Fresh MCQs written from the research.'],
           ].map(([Icon, title, sub, star], i) => (
-            <li key={title} className={cn('flex items-start gap-3 rounded-xl px-4 py-3.5 ring-1', star ? 'bg-white text-teal-950 ring-white shadow-lg' : 'bg-white/10 ring-white/15')}>
-              <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', star ? 'bg-teal-700 text-white' : 'bg-white/10 text-teal-100')}><Icon className="size-4" /></span>
+            <li key={title} className={cn('flex items-start gap-3 rounded-xl border px-4 py-3.5', star ? 'border-teal-600/40 bg-teal-50 dark:border-teal-400/40 dark:bg-teal-950/40' : 'border-border-default bg-surface')}>
+              <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', star ? 'bg-teal-700 text-white' : 'bg-sunken text-text-secondary')}><Icon className="size-4" /></span>
               <span className="min-w-0">
-                <span className={cn('block text-[14.5px] font-semibold', star ? 'text-teal-950' : 'text-white')}>{i + 1}. {title}</span>
-                <span className={cn('block text-[12.5px] leading-5', star ? 'text-teal-900/70' : 'text-teal-50/70')}>{sub}</span>
+                <span className={cn('block text-[14.5px] font-semibold', star ? 'text-teal-900 dark:text-teal-100' : 'text-text-primary')}>{i + 1}. {title}</span>
+                <span className="block text-[12.5px] leading-5 text-text-tertiary">{sub}</span>
               </span>
             </li>
           ))}
