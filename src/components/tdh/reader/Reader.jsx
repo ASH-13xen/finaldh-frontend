@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, X, Eye, ChevronDown, Lightbulb, BookOpenText, Target, ListChecks, CircleSlash, Sparkles, Lock, ArrowDown, RotateCcw } from 'lucide-react';
+import { Check, X, Eye, ChevronDown, Lightbulb, BookOpenText, Target, ListChecks, CircleSlash, Sparkles, Lock, ArrowRight, RotateCcw } from 'lucide-react';
 import { cn } from '../ui/utils';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 
@@ -215,9 +215,9 @@ export function Verdict({ picked, correct, answer, answerText, onResearch }) {
         <button
           type="button"
           onClick={onResearch}
-          className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-2 self-center rounded-lg bg-teal-800 lg:hidden px-4 py-2 text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-teal-700 dark:bg-teal-600 dark:hover:bg-teal-500"
+          className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-2 self-center rounded-lg bg-teal-800 px-4 py-2 text-[13.5px] font-semibold text-white shadow-sm transition-colors hover:bg-teal-700 dark:bg-teal-600 dark:hover:bg-teal-500"
         >
-          Read the TDH Research <ArrowDown className="size-4 lg:hidden" />
+          Read its TDH Research <ArrowRight className="size-4" />
         </button>
       )}
     </div>

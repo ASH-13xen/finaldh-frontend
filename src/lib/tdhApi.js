@@ -32,6 +32,7 @@ const filesForm = (fields, { questions, solutions }) => {
 // student
 export const getOverview = () => request('/');
 export const getSection = (setId, number) => request(`/sets/${setId}/sections/${number}`);
+export const getSectionResearch = (setId, number) => request(`/sets/${setId}/sections/${number}/research`);
 export const answerQuestion = (id, key) => request(`/questions/${id}/answer`, { method: 'POST', body: { key: key || '' } });
 export const resetSection = (setId, section) => request(`/sets/${setId}/attempts${qs({ section })}`, { method: 'DELETE' });
 

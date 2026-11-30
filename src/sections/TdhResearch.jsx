@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, RotateCcw, Lock, Check, LayoutGrid, BookOpenText, Target, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronRight, ChevronDown, RotateCcw, Check, LayoutGrid, BookOpenText, Target, Sparkles, FileQuestion } from 'lucide-react';
 import LoadingSpinner from '../components/LoadingSpinner';
-import { getOverview, getSection, answerQuestion, resetSection } from '../lib/tdhApi';
+import { getOverview, getSection, getSectionResearch, answerQuestion, resetSection } from '../lib/tdhApi';
 import { cn } from '../components/tdh/ui/utils';
 import { Button } from '../components/tdh/ui/button';
 import { Progress } from '../components/tdh/ui/progress';
@@ -9,7 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '../components/tdh/ui/toggle-group'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../components/tdh/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/tdh/ui/tooltip';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../components/tdh/ui/sheet';
-import { PyqBody, AnswerOptions, Verdict, Research, ResearchTeaser, Practice, TypeMark, Ring } from '../components/tdh/reader/Reader';
+import { PyqBody, AnswerOptions, Verdict, Research, Practice, TypeMark, Ring } from '../components/tdh/reader/Reader';
 import { useReadingFont, readerVars, useStickyTopOffset } from '../components/tdh/reader/readerPrefs';
 
 // PYQ & TDH Research — try the PYQ, see the answer, then read the TDH Research around
@@ -39,13 +39,14 @@ export default function TdhResearch() {
 
   if (open) {
     return (
-      <SectionView
+      <TopicView
         key={`${open.setId}-${open.section}`}
         setId={open.setId}
         number={open.section}
         startIndex={open.index || 0}
+        startMode={open.mode || null}
         onBack={() => { setOpen(null); load(); }}
-        onOpenSection={(section) => setOpen({ setId: open.setId, section })}
+        onOpenSection={(section) => setOpen({ setId: open.setId, section, mode: 'pyq' })}
       />
     );
   }
@@ -109,7 +110,7 @@ export default function TdhResearch() {
                 </p>
               </div>
               {resume && (
-                <Button onClick={() => setOpen({ setId: s._id, section: last.section, index: last.index })} className="max-w-full">
+                <Button onClick={() => setOpen({ setId: s._id, section: last.section, index: last.index, mode: last.mode || 'pyq' })} className="max-w-full">
                   <span className="truncate">Continue · {resume.title}</span>
                   <ArrowRight />
                 </Button>
@@ -180,11 +181,12 @@ const NAV = {
   todo: { label: 'Not attempted', cell: 'bg-surface border-border-default text-text-tertiary hover:border-brand/60 hover:text-brand', swatch: 'bg-surface border-border-default' },
 };
 
-function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
-  const [data, setData] = useState(null);
+// The "PYQ Questions" box of a topic: attempt the PYQs one by one. Section data is owned
+// by TopicView so the hub's counts stay live.
+function PyqView({ data, setData, setId, number, startIndex, reader, updateReader, topOffset, header, researchIndexOf, onOpenResearch, onBack, onOpenSection }) {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
-  const [currentId, setCurrentId] = useState(null);
+  const [currentId, setCurrentId] = useState(() => data.questions[Math.min(startIndex, data.questions.length - 1)]?._id || null);
   const [busy, setBusy] = useState(false);
   // Question grid: open by default on desktop, folded on phones; the student's choice is remembered.
   const [navOpen, setNavOpen] = useState(() => {
@@ -196,21 +198,11 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
   });
   // The question navigator lives in a slide-out drawer on every screen size, so the page
   // keeps two areas: the PYQ and its TDH Research side by side.
-  const topOffset = useStickyTopOffset();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const toggleNav = (open) => {
     setNavOpen(open);
     try { localStorage.setItem(NAV_KEY, open ? '1' : '0'); } catch { /* private mode */ }
   };
-  const [reader, setReader] = useState(loadReader);
-  const updateReader = (patch) => setReader((r) => { const next = { ...r, ...patch }; saveReader(next); return next; });
-
-  useEffect(() => {
-    getSection(setId, number).then((d) => {
-      setData(d);
-      setCurrentId(d.questions[Math.min(startIndex, d.questions.length - 1)]?._id || null);
-    }).catch((e) => setError(e.message));
-  }, [setId, number, startIndex]);
 
   const list = useMemo(() => (data ? data.questions.filter((q) => matches(q, filter) || q._id === currentId) : []), [data, filter, currentId]);
   const idx = Math.max(0, list.findIndex((q) => q._id === currentId));
@@ -218,7 +210,7 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
   const fullIndex = data ? data.questions.findIndex((x) => x._id === q?._id) : 0;
 
   useEffect(() => {
-    if (q) remember({ setId, section: number, index: fullIndex });
+    if (q) remember({ setId, section: number, index: fullIndex, mode: 'pyq' });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [q?._id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -251,9 +243,6 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [go, pick, q, drawerOpen]);
-
-  if (error && !data) return <div className="max-w-3xl mx-auto px-4 py-10"><p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p></div>;
-  if (!data) return <div className="py-20 flex justify-center"><LoadingSpinner /></div>;
 
   const total = data.questions.length;
   const done = data.questions.filter((x) => x.attempt).length;
@@ -391,28 +380,6 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
             </CollapsibleContent>
           </Collapsible>
 
-          {/* jump links — only once the answer (and its reading) is open */}
-          {q?.reveal && (
-            <nav aria-label="On this question" className="border-t border-border-default px-4 py-3 sm:px-5">
-              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-tertiary">On this question</p>
-              {[
-                { id: 'tdh-sec-research', label: 'TDH Research', icon: BookOpenText, show: q.reveal.research.length > 0 || q.reveal.note.length > 0 },
-                { id: 'tdh-sec-practice', label: `Practice (${q.reveal.practice.length})`, icon: Target, show: q.reveal.practice.length > 0 },
-              ].filter((x) => x.show).map(({ id, label, icon: Icon }) => (
-                <button
-                  key={id}
-                  onClick={() => {
-                    const go2 = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    if (inDrawer) { setDrawerOpen(false); setTimeout(go2, 220); } else go2();
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 -mx-2 text-[13px] font-medium text-text-secondary hover:bg-sunken hover:text-text-primary"
-                >
-                  <Icon className="size-3.5 text-text-tertiary" /> {label}
-                </button>
-              ))}
-            </nav>
-          )}
-
           {/* reading preferences */}
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border-default px-4 py-3 sm:px-5">
             <span className="text-[12px] font-medium text-text-tertiary">Reading</span>
@@ -450,19 +417,7 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
   return (
     <TooltipProvider delayDuration={250}>
       <div style={{ ...readerVars(reader), '--tdh-top': `${topOffset}px` }} className="w-full max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-8 sm:pt-8 overflow-x-clip">
-        {/* heading */}
-        <header className="mb-6 sm:mb-8 space-y-4">
-          <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2.5 text-text-tertiary">
-            <ArrowLeft /> All sections
-          </Button>
-          <div className="min-w-0">
-            <p className="truncate text-[12px] font-medium text-text-tertiary">
-              {data.set.title}<span className="mx-2 text-border-default">/</span>
-              <span className="text-brand font-semibold">Section {number}</span>
-            </p>
-            <h1 className="mt-1 font-display text-[26px] sm:text-[32px] font-semibold leading-tight tracking-[-0.015em] text-text-primary">{data.section.title}</h1>
-          </div>
-        </header>
+        {header}
 
         {/* slim bar: position, progress, prev/next and the question drawer */}
         <div className="sticky z-20 -mx-4 mb-6 border-y border-border-default bg-page/90 px-4 py-2.5 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8" style={{ top: 'var(--tdh-top, 0px)' }}>
@@ -493,7 +448,12 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
         <main className="min-w-0">
             {error && <p className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
 
-            {q ? <QuestionView key={q._id} q={q} position={fullIndex + 1} total={total} busy={busy} onPick={pick} /> : (
+            {q ? (
+              <QuestionView
+                key={q._id} q={q} position={fullIndex + 1} total={total} busy={busy} onPick={pick}
+                onResearch={researchIndexOf(q._id) >= 0 ? () => onOpenResearch(researchIndexOf(q._id)) : undefined}
+              />
+            ) : (
               <p className="rounded-xl border border-dashed border-border-default py-16 text-center text-text-tertiary">No questions match this filter.</p>
             )}
 
@@ -514,7 +474,7 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
                   <span className="truncate">Next section: {nextSection.title}</span> <ArrowRight />
                 </Button>
               ) : (
-                <Button onClick={onBack}><Check /> Finish</Button>
+                <Button onClick={onBack}><Check /> Back to topic</Button>
               )}
             </nav>
         </main>
@@ -528,59 +488,324 @@ function SectionView({ setId, number, startIndex, onBack, onOpenSection }) {
   );
 }
 
-function QuestionView({ q, position, total, busy, onPick }) {
+function QuestionView({ q, position, total, busy, onPick, onResearch }) {
   const r = q.reveal;
   const picked = q.attempt?.picked || '';
   const answerText = r && q.options.find((o) => o.key === r.answer)?.text;
 
   return (
-    <div className="space-y-10">
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] xl:gap-8">
-      {/* the PYQ — stays in view while the research beside it is read */}
-      <article className="overflow-hidden rounded-xl lg:sticky lg:top-[calc(var(--tdh-top,0px)+4.5rem)] lg:max-h-[calc(100vh-var(--tdh-top,0px)-5.5rem)] lg:overflow-y-auto lg:[scrollbar-width:thin] border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04),0_12px_32px_-20px_rgba(31,26,20,0.12)]">
-        <div className="p-5 sm:p-8">
-          <p className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-text-tertiary">
-            <span className="font-semibold text-text-primary">Question {position}<span className="font-normal text-text-tertiary"> / {total}</span></span>
-            {(q.examSource || q.year) && <><span className="text-border-default">|</span><span className="font-medium text-text-secondary">{q.examSource || q.year}</span></>}
-            {q.type && <><span className="text-border-default">|</span><TypeMark type={q.type} /></>}
-            {q.hasResearch && (
-              <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-teal-800 ring-1 ring-teal-700/15 dark:bg-teal-950/50 dark:text-teal-200">
-                <BookOpenText className="size-3.5" /> TDH Research inside
-              </span>
-            )}
-          </p>
-          <PyqBody text={q.questionText} lines={q.lines} />
-          <div className="mt-8">
-            <AnswerOptions options={q.options} picked={picked} answer={r?.answer || ''} onPick={onPick} disabled={busy} />
-          </div>
-          {!q.attempt && (
-            <div className="mt-5 flex justify-end">
-              <Button variant="link" size="sm" onClick={() => onPick('')} disabled={busy} className="text-[13px] text-text-tertiary hover:text-brand">
-                Skip and show answer
-              </Button>
-            </div>
-          )}
-        </div>
-        {r && (
-          <Verdict
-            picked={picked} correct={q.attempt.correct} answer={r.answer} answerText={answerText}
-            onResearch={r.research.length || r.note.length ? () => document.getElementById('tdh-sec-research')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : undefined}
-          />
-        )}
-      </article>
-
-      {r && (r.research.length > 0 || r.note.length > 0) ? (
-        <Research blocks={r.research} note={r.note} practiceCount={r.practice.length} />
-      ) : !r && q.hasResearch ? (
-        <ResearchTeaser teaser={q.teaser} onSkip={() => onPick('')} busy={busy} />
-      ) : (
-        <p className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-border-default py-16 text-[13px] text-text-tertiary">
-          {r ? 'No TDH Research for this question yet.' : <><Lock className="size-3.5" /> Answer to unlock the practice question.</>}
+    <article className="mx-auto max-w-5xl overflow-hidden rounded-xl border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04),0_12px_32px_-20px_rgba(31,26,20,0.12)]">
+      <div className="p-5 sm:p-8">
+        <p className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-text-tertiary">
+          <span className="font-semibold text-text-primary">Question {position}<span className="font-normal text-text-tertiary"> / {total}</span></span>
+          {(q.examSource || q.year) && <><span className="text-border-default">|</span><span className="font-medium text-text-secondary">{q.examSource || q.year}</span></>}
+          {q.type && <><span className="text-border-default">|</span><TypeMark type={q.type} /></>}
         </p>
-      )}
+        <PyqBody text={q.questionText} lines={q.lines} />
+        <div className="mt-8">
+          <AnswerOptions options={q.options} picked={picked} answer={r?.answer || ''} onPick={onPick} disabled={busy} />
+        </div>
+        {!q.attempt && (
+          <div className="mt-5 flex justify-end">
+            <Button variant="link" size="sm" onClick={() => onPick('')} disabled={busy} className="text-[13px] text-text-tertiary hover:text-brand">
+              Skip and show answer
+            </Button>
+          </div>
+        )}
+      </div>
+      {r && <Verdict picked={picked} correct={q.attempt.correct} answer={r.answer} answerText={answerText} onResearch={onResearch} />}
+    </article>
+  );
+}
+
+/* ------------------------------------------------------------ topic hub */
+
+const MODES = [
+  { key: 'pyq', label: 'PYQ Questions', icon: FileQuestion },
+  { key: 'tdh', label: 'TDH Research', icon: BookOpenText },
+];
+
+/** A topic opens on two boxes — PYQ Questions and TDH Research — and each opens its own view. */
+function TopicView({ setId, number, startIndex, startMode, onBack, onOpenSection }) {
+  const [pyq, setPyq] = useState(null);
+  const [tdh, setTdh] = useState(null);
+  const [error, setError] = useState('');
+  const [mode, setMode] = useState(startMode);
+  // Where each view opens; bumping `seq` remounts the view at that index.
+  const [jump, setJump] = useState({ index: startIndex || 0, seq: 0 });
+  const [reader, setReader] = useState(loadReader);
+  const updateReader = (patch) => setReader((r) => { const next = { ...r, ...patch }; saveReader(next); return next; });
+  const topOffset = useStickyTopOffset();
+
+  useEffect(() => {
+    Promise.all([getSection(setId, number), getSectionResearch(setId, number)])
+      .then(([a, b]) => { setPyq(a); setTdh(b); })
+      .catch((e) => setError(e.message));
+  }, [setId, number]);
+
+  const openMode = useCallback((m, index = 0) => {
+    setJump((j) => ({ index, seq: j.seq + 1 }));
+    setMode(m);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  if (error && !pyq) return <div className="max-w-3xl mx-auto px-4 py-10"><p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p></div>;
+  if (!pyq || !tdh) return <div className="py-20 flex justify-center"><LoadingSpinner /></div>;
+
+  const researchIndexOf = (qid) => tdh.items.findIndex((x) => String(x._id) === String(qid));
+  const pyqIndexOf = (qid) => pyq.questions.findIndex((x) => String(x._id) === String(qid));
+
+  const header = (
+    <header className="mb-6 sm:mb-8 space-y-4">
+      <Button variant="ghost" size="sm" onClick={mode ? () => { setMode(null); window.scrollTo({ top: 0 }); } : onBack} className="-ml-2.5 text-text-tertiary">
+        <ArrowLeft /> {mode ? 'Back to topic' : 'All topics'}
+      </Button>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="truncate text-[12px] font-medium text-text-tertiary">
+            {pyq.set.title}<span className="mx-2 text-border-default">/</span>
+            <span className="text-brand font-semibold">Section {number}</span>
+          </p>
+          <h1 className="mt-1 font-display text-[26px] sm:text-[32px] font-semibold leading-tight tracking-[-0.015em] text-text-primary">{pyq.section.title}</h1>
+        </div>
+        {mode && (
+          <ToggleGroup type="single" value={mode} onValueChange={(v) => v && v !== mode && openMode(v)} aria-label="Switch view" className="rounded-lg border border-border-default bg-surface p-1">
+            {MODES.map(({ key, label, icon: Icon }) => (
+              <ToggleGroupItem
+                key={key} value={key}
+                className={cn('gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-semibold text-text-secondary', key === 'tdh' ? 'data-[state=on]:bg-teal-700 data-[state=on]:text-white' : 'data-[state=on]:bg-brand data-[state=on]:text-text-on-accent')}
+              >
+                <Icon className="size-4" /> {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        )}
+      </div>
+    </header>
+  );
+
+  const wrap = (children) => (
+    <TooltipProvider delayDuration={250}>
+      <div style={{ ...readerVars(reader), '--tdh-top': `${topOffset}px` }} className="w-full max-w-[1760px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-8 sm:pt-8 overflow-x-clip">
+        {children}
+      </div>
+    </TooltipProvider>
+  );
+
+  if (mode === 'pyq') {
+    return (
+      <PyqView
+        key={`pyq-${jump.seq}`}
+        data={pyq} setData={setPyq} setId={setId} number={number} startIndex={jump.index}
+        reader={reader} updateReader={updateReader} topOffset={topOffset} header={header}
+        researchIndexOf={researchIndexOf} onOpenResearch={(i) => openMode('tdh', i)}
+        onBack={() => { setMode(null); window.scrollTo({ top: 0 }); }} onOpenSection={onOpenSection}
+      />
+    );
+  }
+
+  if (mode === 'tdh') {
+    return wrap(
+      <>
+        {header}
+        <ResearchView
+          key={`tdh-${jump.seq}`}
+          data={tdh} setId={setId} number={number} startIndex={jump.index}
+          onOpenPyq={(qid) => openMode('pyq', Math.max(0, pyqIndexOf(qid)))}
+          onDone={() => { setMode(null); window.scrollTo({ top: 0 }); }}
+        />
+      </>,
+    );
+  }
+
+  // hub: the two boxes
+  const total = pyq.questions.length;
+  const done = pyq.questions.filter((x) => x.attempt).length;
+  const correct = pyq.questions.filter((x) => x.attempt?.correct).length;
+  const topics = tdh.items.reduce((n, x) => n + x.research.length, 0);
+  const insights = tdh.items.reduce((n, x) => n + x.note.length, 0);
+  const practice = tdh.items.reduce((n, x) => n + x.practice.length, 0);
+
+  return wrap(
+    <>
+      {header}
+      <div className="grid gap-5 md:grid-cols-2 lg:gap-7">
+        {/* PYQ Questions */}
+        <button
+          type="button"
+          onClick={() => openMode('pyq', Math.max(0, pyq.questions.findIndex((x) => !x.attempt)))}
+          className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-border-default bg-surface p-6 text-left shadow-[0_1px_2px_rgba(31,26,20,0.04),0_18px_44px_-30px_rgba(31,26,20,0.25)] transition-all hover:-translate-y-0.5 hover:border-brand/50 hover:shadow-[0_24px_50px_-28px_rgba(13,122,86,0.4)] sm:p-8"
+        >
+          <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-brand" />
+          <span className="grid size-12 place-items-center rounded-xl bg-accent-soft-bg text-brand"><FileQuestion className="size-6" /></span>
+          <span className="mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">Box 1 · Attempt</span>
+          <span className="mt-1 font-display text-[26px] font-semibold leading-tight text-text-primary sm:text-[30px]">PYQ Questions</span>
+          <span className="mt-2 text-[15px] leading-6 text-text-secondary">Attempt the previous-year questions of this topic one by one — the answer is shown after you pick.</span>
+          <span className="mt-6 flex flex-wrap gap-2 text-[13px]">
+            <span className="rounded-full bg-sunken px-3 py-1 font-semibold text-text-primary">{total} PYQs</span>
+            <span className="rounded-full bg-sunken px-3 py-1 text-text-secondary">{done} attempted</span>
+            {done > 0 && <span className="rounded-full bg-sunken px-3 py-1 text-text-secondary">{pct(correct, done)}% accuracy</span>}
+          </span>
+          <Progress value={pct(done, total)} aria-label="PYQs attempted" className="mt-4" />
+          <span className="mt-6 inline-flex items-center gap-2 self-start rounded-lg bg-brand px-4 py-2.5 text-[14px] font-semibold text-text-on-accent">
+            {done === 0 ? 'Start PYQs' : done === total ? 'Review PYQs' : 'Continue PYQs'} <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+          </span>
+        </button>
+
+        {/* TDH Research — the hero box */}
+        <button
+          type="button"
+          disabled={!tdh.items.length}
+          onClick={() => openMode('tdh', 0)}
+          className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border-2 border-teal-600/40 bg-gradient-to-br from-teal-50 via-surface to-emerald-50/50 p-6 text-left shadow-[0_2px_4px_rgba(15,60,55,0.05),0_24px_60px_-30px_rgba(15,90,80,0.5)] transition-all hover:-translate-y-0.5 hover:border-teal-600/70 disabled:cursor-not-allowed disabled:opacity-60 sm:p-8 dark:border-teal-400/40 dark:from-teal-950/40 dark:to-emerald-950/20"
+        >
+          <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-teal-600 via-teal-500 to-emerald-400" />
+          <span className="flex items-center justify-between gap-3">
+            <span className="grid size-12 place-items-center rounded-xl bg-teal-700 text-white shadow-sm"><BookOpenText className="size-6" /></span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-3 py-1 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-teal-700 ring-1 ring-teal-700/15 dark:bg-teal-950/60 dark:text-teal-300">
+              <Sparkles className="size-3" /> Exclusive
+            </span>
+          </span>
+          <span className="mt-5 text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-700 dark:text-teal-300">Box 2 · Learn beyond the PYQ</span>
+          <span className="mt-1 font-display text-[26px] font-semibold leading-tight text-teal-950 sm:text-[30px] dark:text-teal-50">TDH Research</span>
+          <span className="mt-2 text-[15px] leading-6 text-text-secondary">The facts, figures and concepts around each PYQ that the next paper can ask — with a practice MCQ made from it.</span>
+          <span className="mt-6 flex flex-wrap gap-2 text-[13px]">
+            {tdh.items.length ? (
+              <>
+                <span className="rounded-full bg-white/80 px-3 py-1 font-semibold text-teal-900 ring-1 ring-teal-700/15 dark:bg-teal-950/60 dark:text-teal-100">{tdh.items.length} PYQs researched</span>
+                {topics > 0 && <span className="rounded-full bg-white/80 px-3 py-1 text-teal-800 ring-1 ring-teal-700/15 dark:bg-teal-950/60 dark:text-teal-200">{topics} research topics</span>}
+                {insights > 0 && <span className="rounded-full bg-white/80 px-3 py-1 text-teal-800 ring-1 ring-teal-700/15 dark:bg-teal-950/60 dark:text-teal-200">{insights} insights</span>}
+                {practice > 0 && <span className="rounded-full bg-white/80 px-3 py-1 text-teal-800 ring-1 ring-teal-700/15 dark:bg-teal-950/60 dark:text-teal-200">{practice} practice MCQs</span>}
+              </>
+            ) : <span className="text-text-tertiary">No TDH Research for this topic yet.</span>}
+          </span>
+          <span className="mt-auto pt-6">
+            <span className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-[14px] font-semibold text-white group-hover:bg-teal-800 dark:bg-teal-600">
+              Open TDH Research <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </span>
+        </button>
+      </div>
+    </>,
+  );
+}
+
+/* --------------------------------------------------------- research view */
+
+/** The "TDH Research" box: each PYQ's research + insight, and the practice MCQ written from it. */
+function ResearchView({ data, setId, number, startIndex, onOpenPyq, onDone }) {
+  const items = data.items;
+  const [i, setI] = useState(() => Math.min(Math.max(0, startIndex), Math.max(0, items.length - 1)));
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const it = items[i];
+
+  useEffect(() => {
+    if (it) remember({ setId, section: number, index: i, mode: 'tdh' });
+  }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const go = useCallback((d) => {
+    setI((x) => {
+      const n = Math.min(items.length - 1, Math.max(0, x + d));
+      if (n !== x) window.scrollTo({ top: 0, behavior: 'smooth' });
+      return n;
+    });
+  }, [items.length]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (drawerOpen || e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'ArrowRight') go(1);
+      else if (e.key === 'ArrowLeft') go(-1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [go, drawerOpen]);
+
+  if (!it) return <p className="rounded-xl border border-dashed border-border-default py-16 text-center text-text-tertiary">No TDH Research for this topic yet.</p>;
+
+  return (
+    <>
+      {/* slim bar */}
+      <div className="sticky z-20 -mx-4 mb-6 border-y border-teal-900/10 bg-page/90 px-4 py-2.5 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8" style={{ top: 'var(--tdh-top, 0px)' }}>
+        <div className="flex items-center gap-3">
+          <Button variant="outline" size="sm" onClick={() => setDrawerOpen(true)} className="bg-surface">
+            <LayoutGrid /> All research
+          </Button>
+          <span className="text-[13.5px] font-semibold tabular-nums text-text-primary">
+            {i + 1}<span className="font-normal text-text-tertiary"> / {items.length}</span>
+          </span>
+          <div className="hidden min-w-0 flex-1 sm:block">
+            <div className="h-1.5 w-full max-w-md overflow-hidden rounded-full bg-sunken">
+              <div className="h-full bg-teal-600 transition-[width] duration-500" style={{ width: `${pct(i + 1, items.length)}%` }} />
+            </div>
+          </div>
+          <div className="ml-auto flex items-center gap-1.5">
+            <Button variant="ghost" size="icon" disabled={i <= 0} onClick={() => go(-1)} aria-label="Previous" className="size-8"><ArrowLeft /></Button>
+            <Button variant="ghost" size="icon" disabled={i >= items.length - 1} onClick={() => go(1)} aria-label="Next" className="size-8"><ArrowRight /></Button>
+          </div>
+        </div>
       </div>
 
-      {r && <Practice items={r.practice} />}
-    </div>
+      <div key={it._id} className="grid items-start gap-6 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] xl:gap-8">
+        {/* the PYQ this research comes from — question only, its answer stays in the PYQ box */}
+        <aside className="overflow-hidden rounded-xl border border-border-default bg-surface lg:sticky lg:top-[calc(var(--tdh-top,0px)+4.5rem)] lg:max-h-[calc(100vh-var(--tdh-top,0px)-5.5rem)] lg:overflow-y-auto lg:[scrollbar-width:thin]">
+          <div className="p-5 sm:p-6">
+            <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-text-tertiary">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">From PYQ {it.position}</span>
+              {(it.examSource || it.year) && <><span className="text-border-default">|</span><span className="font-medium text-text-secondary">{it.examSource || it.year}</span></>}
+              {it.type && <><span className="text-border-default">|</span><TypeMark type={it.type} /></>}
+            </p>
+            <PyqBody text={it.questionText} lines={it.lines} compact />
+            <Button variant="link" size="sm" onClick={() => onOpenPyq(it._id)} className="mt-4 px-0 text-[13px] text-brand">
+              Attempt this PYQ <ArrowRight />
+            </Button>
+          </div>
+        </aside>
+
+        <div className="min-w-0 space-y-8">
+          <Research blocks={it.research} note={it.note} practiceCount={it.practice.length} />
+          <Practice items={it.practice} />
+        </div>
+      </div>
+
+      {/* pager */}
+      <nav className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border-default pt-6 pb-10">
+        <Button variant="outline" disabled={i <= 0} onClick={() => go(-1)}><ArrowLeft /> Previous</Button>
+        {i < items.length - 1
+          ? <Button onClick={() => go(1)} className="bg-teal-700 hover:bg-teal-800 text-white">Next research <ArrowRight /></Button>
+          : <Button onClick={onDone}><Check /> Back to topic</Button>}
+      </nav>
+
+      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <SheetContent>
+          <div className="flex-1 overflow-y-auto bg-surface [scrollbar-width:thin]">
+            <div className="border-b border-border-default px-4 py-3.5 pr-12 sm:px-5">
+              <SheetTitle>TDH Research</SheetTitle>
+              <SheetDescription>{data.section.title}</SheetDescription>
+            </div>
+            <ol className="divide-y divide-border-subtle">
+              {items.map((x, k) => (
+                <li key={x._id}>
+                  <button
+                    type="button"
+                    onClick={() => { setI(k); setDrawerOpen(false); window.scrollTo({ top: 0 }); }}
+                    aria-current={k === i ? 'true' : undefined}
+                    className={cn('flex w-full cursor-pointer gap-3 px-4 py-3 text-left hover:bg-surface-raised sm:px-5', k === i && 'bg-teal-50 dark:bg-teal-950/40')}
+                  >
+                    <span className={cn('grid size-7 shrink-0 place-items-center rounded-md text-[12px] font-semibold tabular-nums', k === i ? 'bg-teal-700 text-white' : 'bg-sunken text-text-secondary')}>{x.position}</span>
+                    <span className="min-w-0">
+                      <span className="line-clamp-2 text-[13.5px] leading-5 text-text-primary">{x.title || x.questionText}</span>
+                      <span className="mt-0.5 block text-[11.5px] text-text-tertiary">
+                        {[x.year, x.research.length && `${x.research.length} topics`, x.practice.length && `${x.practice.length} MCQ`].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }
