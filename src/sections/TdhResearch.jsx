@@ -183,7 +183,7 @@ const NAV = {
 
 // The "PYQ Questions" box of a topic: attempt the PYQs one by one. Section data is owned
 // by TopicView so the hub's counts stay live.
-function PyqView({ data, setData, setId, number, startIndex, reader, updateReader, topOffset, header, researchIndexOf, onOpenResearch, onBack, onOpenSection }) {
+function PyqView({ data, setData, setId, number, startIndex, reader, updateReader, topOffset, header, researchIndexOf, onOpenResearch, onResult, onBack, onOpenSection }) {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
   const [currentId, setCurrentId] = useState(() => data.questions[Math.min(startIndex, data.questions.length - 1)]?._id || null);
@@ -448,6 +448,17 @@ function PyqView({ data, setData, setId, number, startIndex, reader, updateReade
         <main className="min-w-0">
             {error && <p className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
 
+            {done === total && total > 0 && (
+              <div className="mx-auto mb-6 flex max-w-5xl flex-wrap items-center gap-3 rounded-xl border border-brand/30 bg-accent-soft-bg px-5 py-4">
+                <Check className="size-5 shrink-0 text-brand" strokeWidth={2.5} />
+                <p className="min-w-0 flex-1 text-[14.5px] text-text-primary">
+                  <span className="font-semibold">All {total} PYQs attempted.</span>{' '}
+                  <span className="text-text-secondary">See where you're strong and where you're lacking in this topic.</span>
+                </p>
+                <Button onClick={onResult}>See your result <ArrowRight /></Button>
+              </div>
+            )}
+
             {q ? (
               <QuestionView
                 key={q._id} q={q} position={fullIndex + 1} total={total} busy={busy} onPick={pick}
@@ -469,6 +480,8 @@ function PyqView({ data, setData, setId, number, startIndex, reader, updateReade
               </span>
               {idx < list.length - 1 ? (
                 <Button onClick={() => go(1)}>Next question <ArrowRight /></Button>
+              ) : done === total && total > 0 ? (
+                <Button onClick={onResult}>See your result <ArrowRight /></Button>
               ) : nextSection ? (
                 <Button onClick={() => onOpenSection(nextSection.number)} className="max-w-full">
                   <span className="truncate">Next section: {nextSection.title}</span> <ArrowRight />
@@ -543,6 +556,19 @@ function TopicView({ setId, number, startIndex, startMode, onBack, onOpenSection
       .catch((e) => setError(e.message));
   }, [setId, number]);
 
+  const restartPyqs = async () => {
+    if (!window.confirm('Clear your answers in this topic and attempt the PYQs again?')) return;
+    try {
+      await resetSection(setId, number);
+      setPyq((d) => ({ ...d, questions: d.questions.map((x) => ({ ...x, attempt: null, reveal: undefined })) }));
+      setJump((j) => ({ index: 0, seq: j.seq + 1 }));
+      setMode('pyq');
+      window.scrollTo({ top: 0 });
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
   const openMode = useCallback((m, index = 0) => {
     setJump((j) => ({ index, seq: j.seq + 1 }));
     setMode(m);
@@ -569,7 +595,7 @@ function TopicView({ setId, number, startIndex, startMode, onBack, onOpenSection
           <h1 className="mt-1 font-display text-[26px] sm:text-[32px] font-semibold leading-tight tracking-[-0.015em] text-text-primary">{pyq.section.title}</h1>
         </div>
         {mode && (
-          <ToggleGroup type="single" value={mode} onValueChange={(v) => v && v !== mode && openMode(v)} aria-label="Switch view" className="rounded-lg border border-border-default bg-surface p-1">
+          <ToggleGroup type="single" value={mode === 'result' ? 'pyq' : mode} onValueChange={(v) => v && v !== mode && openMode(v)} aria-label="Switch view" className="rounded-lg border border-border-default bg-surface p-1">
             {MODES.map(({ key, label, icon: Icon }) => (
               <ToggleGroupItem
                 key={key} value={key}
@@ -599,8 +625,25 @@ function TopicView({ setId, number, startIndex, startMode, onBack, onOpenSection
         data={pyq} setData={setPyq} setId={setId} number={number} startIndex={jump.index}
         reader={reader} updateReader={updateReader} topOffset={topOffset} header={header}
         researchIndexOf={researchIndexOf} onOpenResearch={(i) => openMode('tdh', i)}
+        onResult={() => openMode('result')}
         onBack={() => { setMode(null); window.scrollTo({ top: 0 }); }} onOpenSection={onOpenSection}
       />
+    );
+  }
+
+  if (mode === 'result') {
+    return wrap(
+      <>
+        {header}
+        <TopicResult
+          data={pyq}
+          researchIndexOf={researchIndexOf}
+          onRevise={(i) => openMode('tdh', i)}
+          onReview={(qid) => openMode('pyq', Math.max(0, pyqIndexOf(qid)))}
+          onRestart={restartPyqs}
+          onResearch={tdh.items.length ? () => openMode('tdh', 0) : undefined}
+        />
+      </>,
     );
   }
 
@@ -633,7 +676,7 @@ function TopicView({ setId, number, startIndex, startMode, onBack, onOpenSection
         {/* PYQ Questions */}
         <button
           type="button"
-          onClick={() => openMode('pyq', Math.max(0, pyq.questions.findIndex((x) => !x.attempt)))}
+          onClick={() => (done === total && total > 0 ? openMode('result') : openMode('pyq', Math.max(0, pyq.questions.findIndex((x) => !x.attempt))))}
           className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-border-default bg-surface p-6 text-left shadow-[0_1px_2px_rgba(31,26,20,0.04),0_18px_44px_-30px_rgba(31,26,20,0.25)] transition-all hover:-translate-y-0.5 hover:border-brand/50 hover:shadow-[0_24px_50px_-28px_rgba(13,122,86,0.4)] sm:p-8"
         >
           <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-brand" />
@@ -648,7 +691,7 @@ function TopicView({ setId, number, startIndex, startMode, onBack, onOpenSection
           </span>
           <Progress value={pct(done, total)} aria-label="PYQs attempted" className="mt-4" />
           <span className="mt-6 inline-flex items-center gap-2 self-start rounded-lg bg-brand px-4 py-2.5 text-[14px] font-semibold text-text-on-accent">
-            {done === 0 ? 'Start PYQs' : done === total ? 'Review PYQs' : 'Continue PYQs'} <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+            {done === 0 ? 'Start PYQs' : done === total ? 'See your result' : 'Continue PYQs'} <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
           </span>
         </button>
 
@@ -690,6 +733,172 @@ function TopicView({ setId, number, startIndex, startMode, onBack, onOpenSection
   );
 }
 
+/* ---------------------------------------------------------- topic result */
+
+// The concept a PYQ tests: its title up to " - " ("Sectors of the Economy - Classifying…").
+const conceptOf = (q) => {
+  const t = String(q.reveal?.title || '').trim();
+  return (t.split(/\s+[-–—]\s+/)[0] || t || `PYQ ${q.n || ''}`).replace(/\s*\((A-R|AR)\)\s*$/i, '').trim();
+};
+const ERAS = [
+  ['2020 onwards', (y) => y >= 2020],
+  ['2010 – 2019', (y) => y >= 2010 && y < 2020],
+  ['2000 – 2009', (y) => y >= 2000 && y < 2010],
+  ['Before 2000', (y) => y > 0 && y < 2000],
+];
+const band = (p) => (p >= 75 ? 'good' : p >= 50 ? 'mid' : 'low');
+const BAND = {
+  good: { bar: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-300', label: 'Strong' },
+  mid: { bar: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-300', label: 'Getting there' },
+  low: { bar: 'bg-rose-500', text: 'text-rose-600 dark:text-rose-300', label: 'Needs work' },
+};
+
+function ScoreRow({ label, right, total }) {
+  const p = pct(right, total);
+  const b = BAND[band(p)];
+  return (
+    <li className="space-y-1.5">
+      <div className="flex items-baseline justify-between gap-3 text-[14px]">
+        <span className="font-medium text-text-primary">{label}</span>
+        <span className="tabular-nums text-text-tertiary"><span className={cn('font-semibold', b.text)}>{right}/{total}</span> · {p}%</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-sunken">
+        <div className={cn('h-full rounded-full transition-[width] duration-700', b.bar)} style={{ width: `${Math.max(p, 2)}%` }} />
+      </div>
+    </li>
+  );
+}
+
+/** After every PYQ of a topic is attempted: score, strong/weak areas and what to revise. */
+function TopicResult({ data, researchIndexOf, onRevise, onReview, onRestart, onResearch }) {
+  const qs = data.questions;
+  const total = qs.length;
+  const correct = qs.filter((x) => x.attempt?.correct).length;
+  const wrong = qs.filter((x) => x.attempt?.picked && !x.attempt.correct).length;
+  const skipped = qs.filter((x) => x.attempt && !x.attempt.picked).length;
+  const score = pct(correct, total);
+  const overall = BAND[band(score)];
+
+  const byType = ['Factual', 'Conceptual']
+    .map((t) => { const g = qs.filter((x) => x.type === t); return { label: t, total: g.length, right: g.filter((x) => x.attempt?.correct).length }; })
+    .filter((g) => g.total);
+  const byEra = ERAS
+    .map(([label, test]) => { const g = qs.filter((x) => test(Number(x.year) || 0)); return { label, total: g.length, right: g.filter((x) => x.attempt?.correct).length }; })
+    .filter((g) => g.total);
+
+  // concepts: weakest first
+  const concepts = [...qs.reduce((m, x) => {
+    const c = conceptOf(x);
+    const g = m.get(c) || { concept: c, total: 0, right: 0 };
+    g.total += 1; if (x.attempt?.correct) g.right += 1;
+    return m.set(c, g);
+  }, new Map()).values()];
+  const strong = concepts.filter((c) => c.right === c.total);
+  const missed = qs.map((x, i) => ({ x, i })).filter(({ x }) => !x.attempt?.correct);
+  const weakTypes = byType.filter((g) => pct(g.right, g.total) < 60);
+
+  return (
+    <div className="space-y-8">
+      {/* score + breakdown: two areas */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <section className="relative overflow-hidden rounded-2xl border border-border-default bg-surface p-6 sm:p-8">
+          <span aria-hidden className={cn('absolute inset-x-0 top-0 h-1', overall.bar)} />
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">Your result · PYQ Questions</p>
+          <div className="mt-4 flex items-center gap-5">
+            <div className="relative grid place-items-center">
+              <Ring value={score} size={104} done />
+              <span className="absolute font-display text-[28px] font-semibold tabular-nums text-text-primary">{score}%</span>
+            </div>
+            <div className="min-w-0">
+              <p className={cn('font-display text-[26px] font-semibold leading-tight', overall.text)}>{overall.label}</p>
+              <p className="mt-1 text-[14.5px] text-text-secondary">{correct} of {total} PYQs correct</p>
+            </div>
+          </div>
+          <dl className="mt-6 grid grid-cols-3 divide-x divide-border-default rounded-xl border border-border-default text-center">
+            {[[correct, 'Correct', 'text-emerald-700 dark:text-emerald-300'], [wrong, 'Wrong', 'text-rose-600 dark:text-rose-300'], [skipped, 'Skipped', 'text-text-secondary']].map(([n, l, c]) => (
+              <div key={l} className="py-3">
+                <dd className={cn('text-[20px] font-semibold tabular-nums', c)}>{n}</dd>
+                <dt className="text-[12px] text-text-tertiary">{l}</dt>
+              </div>
+            ))}
+          </dl>
+          <div className="mt-6 flex flex-wrap gap-2.5">
+            {onResearch && <Button onClick={onResearch} className="bg-teal-700 text-white hover:bg-teal-800"><BookOpenText /> Open TDH Research</Button>}
+            <Button variant="outline" onClick={onRestart}><RotateCcw /> Attempt again</Button>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-border-default bg-surface p-6 sm:p-8">
+          <h2 className="font-display text-[20px] font-semibold text-text-primary">Where you stand</h2>
+          {(weakTypes.length > 0 || missed.length > 0) && (
+            <p className="mt-1 text-[14px] leading-6 text-text-secondary">
+              {weakTypes.length > 0
+                ? <>You're lacking in <span className="font-semibold text-rose-600 dark:text-rose-300">{weakTypes.map((g) => g.label).join(' and ')}</span> questions. </>
+                : null}
+              {missed.length > 0 ? `${missed.length} concept${missed.length === 1 ? '' : 's'} below need revision.` : ''}
+            </p>
+          )}
+          <div className="mt-5 grid gap-6 sm:grid-cols-2">
+            <div>
+              <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-tertiary">By question type</p>
+              <ul className="space-y-4">{byType.map((g) => <ScoreRow key={g.label} {...g} />)}</ul>
+            </div>
+            <div>
+              <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-tertiary">By PYQ year</p>
+              <ul className="space-y-4">{byEra.map((g) => <ScoreRow key={g.label} {...g} />)}</ul>
+            </div>
+          </div>
+          {strong.length > 0 && (
+            <div className="mt-6">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-tertiary">Strong in</p>
+              <ul className="flex flex-wrap gap-1.5 text-[12.5px]">
+                {strong.map((c) => <li key={c.concept} className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800 ring-1 ring-emerald-600/15 dark:bg-emerald-950/40 dark:text-emerald-200">{c.concept}</li>)}
+              </ul>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* lacking: each missed PYQ with a way to fix it */}
+      <section className="overflow-hidden rounded-2xl border border-rose-600/15 bg-surface">
+        <div className="border-b border-border-default bg-rose-50/50 px-6 py-4 sm:px-8 dark:bg-rose-950/15">
+          <h2 className="font-display text-[20px] font-semibold text-text-primary">Where you're lacking</h2>
+          <p className="text-[13.5px] text-text-secondary">
+            {missed.length ? 'Revise these concepts in TDH Research, then test yourself with its practice MCQ.' : 'Nothing — every PYQ in this topic is correct. 🎉'}
+          </p>
+        </div>
+        {missed.length > 0 && (
+          <ol className="divide-y divide-border-subtle">
+            {missed.map(({ x, i }) => {
+              const ri = researchIndexOf(x._id);
+              const skippedQ = !x.attempt?.picked;
+              return (
+                <li key={x._id} className="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:px-8">
+                  <span className={cn('grid size-8 shrink-0 place-items-center rounded-full text-[12px] font-semibold tabular-nums', skippedQ ? 'bg-sunken text-text-secondary' : 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300')}>{i + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[15px] font-semibold leading-snug text-text-primary">{x.reveal?.title || x.questionText}</p>
+                    <p className="mt-0.5 text-[12.5px] text-text-tertiary">
+                      {[x.year, x.type, skippedQ ? 'Skipped' : `You chose (${x.attempt.picked}) · answer (${x.reveal?.answer})`].filter(Boolean).join(' · ')}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <Button variant="ghost" size="sm" onClick={() => onReview(x._id)}>See PYQ</Button>
+                    {ri >= 0 && (
+                      <Button size="sm" onClick={() => onRevise(ri)} className="bg-teal-700 text-white hover:bg-teal-800">
+                        <BookOpenText /> Revise in TDH Research
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}
+
 /* --------------------------------------------------------- research view */
 
 /** The "TDH Research" box: each PYQ's research + insight, and the practice MCQ written from it. */
@@ -697,6 +906,7 @@ function ResearchView({ data, setId, number, startIndex, onOpenPyq, onDone }) {
   const items = data.items;
   const [i, setI] = useState(() => Math.min(Math.max(0, startIndex), Math.max(0, items.length - 1)));
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [pyqOpen, setPyqOpen] = useState(false);
   const it = items[i];
 
   useEffect(() => {
@@ -713,13 +923,13 @@ function ResearchView({ data, setId, number, startIndex, onOpenPyq, onDone }) {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (drawerOpen || e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (drawerOpen || pyqOpen || e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'ArrowRight') go(1);
       else if (e.key === 'ArrowLeft') go(-1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go, drawerOpen]);
+  }, [go, drawerOpen, pyqOpen]);
 
   if (!it) return <p className="rounded-xl border border-dashed border-border-default py-16 text-center text-text-tertiary">No TDH Research for this topic yet.</p>;
 
@@ -746,27 +956,45 @@ function ResearchView({ data, setId, number, startIndex, onOpenPyq, onDone }) {
         </div>
       </div>
 
-      <div key={it._id} className="grid items-start gap-6 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] xl:gap-8">
-        {/* the PYQ this research comes from — question only, its answer stays in the PYQ box */}
-        <aside className="overflow-hidden rounded-xl border border-border-default bg-surface lg:sticky lg:top-[calc(var(--tdh-top,0px)+4.5rem)] lg:max-h-[calc(100vh-var(--tdh-top,0px)-5.5rem)] lg:overflow-y-auto lg:[scrollbar-width:thin]">
-          <div className="p-5 sm:p-6">
-            <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-text-tertiary">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-text-tertiary">From PYQ {it.position}</span>
-              {(it.examSource || it.year) && <><span className="text-border-default">|</span><span className="font-medium text-text-secondary">{it.examSource || it.year}</span></>}
-              {it.type && <><span className="text-border-default">|</span><TypeMark type={it.type} /></>}
-            </p>
-            <PyqBody text={it.questionText} lines={it.lines} compact />
-            <Button variant="link" size="sm" onClick={() => onOpenPyq(it._id)} className="mt-4 px-0 text-[13px] text-brand">
-              Attempt this PYQ <ArrowRight />
-            </Button>
-          </div>
-        </aside>
-
-        <div className="min-w-0 space-y-8">
-          <Research blocks={it.research} note={it.note} practiceCount={it.practice.length} />
-          <Practice items={it.practice} />
-        </div>
+      {/* only the TDH Research and the practice MCQ made from it */}
+      <div key={it._id} className="mx-auto max-w-[1180px] space-y-8">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-text-tertiary">
+          <span className="font-semibold text-text-primary">{it.title || `PYQ ${it.position}`}</span>
+          {(it.examSource || it.year) && <><span className="text-border-default">|</span><span>{it.examSource || it.year}</span></>}
+        </p>
+        <Research blocks={it.research} note={it.note} practiceCount={it.practice.length} />
+        <Practice items={it.practice} />
       </div>
+
+      {/* side button: the PYQ this research comes from */}
+      <button
+        type="button"
+        onClick={() => setPyqOpen(true)}
+        aria-label={`Show PYQ ${it.position}`}
+        className="fixed right-0 top-1/2 z-30 flex -translate-y-1/2 cursor-pointer flex-col items-center gap-2 rounded-l-xl border border-r-0 border-brand/30 bg-brand px-2 py-4 text-text-on-accent shadow-lg transition-[padding] hover:pr-3"
+      >
+        <FileQuestion className="size-4" />
+        <span className="text-[12.5px] font-semibold tracking-wide [writing-mode:vertical-rl] rotate-180">PYQ {it.position}</span>
+      </button>
+
+      <Sheet open={pyqOpen} onOpenChange={setPyqOpen}>
+        <SheetContent className="w-[min(94vw,560px)]">
+          <div className="flex-1 overflow-y-auto bg-surface [scrollbar-width:thin]">
+            <div className="border-b border-border-default px-5 py-3.5 pr-12">
+              <SheetTitle>PYQ {it.position}</SheetTitle>
+              <SheetDescription>
+                {[it.examSource || it.year, it.type].filter(Boolean).join(' · ') || 'Previous-year question'}
+              </SheetDescription>
+            </div>
+            <div className="p-5 sm:p-6">
+              <PyqBody text={it.questionText} lines={it.lines} compact />
+              <Button onClick={() => { setPyqOpen(false); onOpenPyq(it._id); }} className="mt-6">
+                Attempt this PYQ <ArrowRight />
+              </Button>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       {/* pager */}
       <nav className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border-default pt-6 pb-10">
@@ -777,7 +1005,7 @@ function ResearchView({ data, setId, number, startIndex, onOpenPyq, onDone }) {
       </nav>
 
       <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-        <SheetContent>
+        <SheetContent side="left">
           <div className="flex-1 overflow-y-auto bg-surface [scrollbar-width:thin]">
             <div className="border-b border-border-default px-4 py-3.5 pr-12 sm:px-5">
               <SheetTitle>TDH Research</SheetTitle>
