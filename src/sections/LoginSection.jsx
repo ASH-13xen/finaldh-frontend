@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { gsap, SplitText, prefersReducedMotion } from '../lib/gsapSetup';
 import { detectInAppBrowser, externalBrowserLink, isIOS, isMobileDevice } from '../lib/inAppBrowser';
+import { loadGsi, renderGoogleButton } from '../lib/googleSignIn';
 
 // Clipboard API first; app WebViews often refuse it, so fall back to the old select-and-copy trick
 const copyText = async (text) => {
@@ -26,9 +27,13 @@ const copyText = async (text) => {
   }
 };
 
-export default function LoginSection({ error, googleButtonRef }) {
+export default function LoginSection({ error, googleClientId, onGoogleCredential }) {
   const headlineRef = useRef(null);
   const cardRef = useRef(null);
+  const googleButtonRef = useRef(null);
+  // The Google button: 'loading' until it is drawn, 'failed' when Google's script never arrived (a blocker,
+  // a dropped connection) or the server didn't send the sign-in settings.
+  const [button, setButton] = useState('loading');
   // navigator.userAgent is static for the component's lifetime - a plain const is enough,
   // no need for useState/useEffect just to read it once.
   const inAppBrowser = detectInAppBrowser();
@@ -44,6 +49,29 @@ export default function LoginSection({ error, googleButtonRef }) {
     setCopied((await copyText(pageUrl)) ? 'ok' : 'failed');
     setTimeout(() => setCopied(null), 4000);
   };
+
+  // Draw the Google button whenever this page is on screen.
+  useEffect(() => {
+    if (!googleClientId) return undefined;
+    let cancelled = false;
+    let check;
+    loadGsi()
+      .then(() => {
+        if (cancelled || !googleButtonRef.current) return;
+        renderGoogleButton(googleButtonRef.current, googleClientId, onGoogleCredential);
+        setButton('ready');
+        // Google draws into the box; if nothing shows up, say so rather than leave a blank card.
+        check = setTimeout(() => {
+          if (!cancelled && !googleButtonRef.current?.childElementCount) setButton('failed');
+        }, 3000);
+      })
+      .catch((err) => {
+        console.error('Google sign-in button:', err);
+        if (!cancelled) setButton('failed');
+      });
+    return () => { cancelled = true; clearTimeout(check); };
+  }, [googleClientId, onGoogleCredential]);
+  const buttonFailed = !googleClientId || button === 'failed';
 
   useEffect(() => {
     if (prefersReducedMotion()) return;
@@ -147,7 +175,33 @@ export default function LoginSection({ error, googleButtonRef }) {
           )}
 
           <div className="my-7">
-            <div ref={googleButtonRef} className="w-full min-h-[44px] flex justify-center animate-pulse"></div>
+            <div
+              ref={googleButtonRef}
+              className={`w-full min-h-[44px] flex justify-center ${button === 'loading' && googleClientId ? 'rounded-md bg-surface-raised animate-pulse' : ''} ${buttonFailed ? 'hidden' : ''}`}
+              aria-busy={button === 'loading'}
+            ></div>
+            {buttonFailed && (
+              <div className="p-4 bg-status-warning-bg border border-status-warning-text/30 rounded-xl text-center" role="alert">
+                <p className="text-sm font-bold text-text-primary">The Google sign-in button didn&apos;t load</p>
+                {googleClientId ? (
+                  <p className="mt-1 text-xs text-text-secondary leading-relaxed font-medium">
+                    Check your internet connection and reload. If you use a content blocker{ios ? ' or Lockdown Mode' : ''}, allow
+                    {' '}<span className="font-mono">accounts.google.com</span>, or open this page in {browserName}.
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-text-secondary leading-relaxed font-medium">
+                    Our server didn&apos;t answer - it may still be waking up. Wait a few seconds and reload.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="mt-3 inline-flex items-center justify-center gap-1.5 py-2.5 px-5 bg-brand hover:bg-brand-hover text-text-on-accent rounded-lg text-sm font-sans font-bold transition-all duration-200 cursor-pointer"
+                >
+                  Reload page
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Detection can't catch every app's browser, so phones always get a way out */}

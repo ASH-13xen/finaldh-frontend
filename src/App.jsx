@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useRef, Suspense } from "react";
+import { useState, useEffect, useCallback, Suspense } from "react";
 import LoginSection from "./sections/LoginSection";
 import DashboardSection from "./sections/DashboardSection";
 import Navbar from "./components/Navbar";
@@ -31,7 +31,6 @@ function App() {
   const [googleClientId, setGoogleClientId] = useState(null);
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState(() => readTabFromHash());
-  const googleButtonRef = useRef(null);
 
   // Wraps setActiveTab with a URL hash sync so refresh and browser back/forward preserve
   // navigation state (there's no react-router in this app - activeTab IS the routing).
@@ -107,70 +106,34 @@ function App() {
     initializePortal();
   }, [token]);
 
-  // Initialize Google Sign-In once configs are ready (no button rendering here —
-  // LoginSection may not be mounted yet since the default tab is buy_pdfs)
-  useEffect(() => {
-    if (token || loading || !googleClientId) return;
+  // Google's sign-in answer: exchanged for our own session. The login page draws the Google button itself
+  // whenever it is on screen - whatever the address says (#login, or #student once a session has run out).
+  const handleGoogleCredential = useCallback(async (response) => {
+    setLoading(true);
+    setError("");
+    try {
+      const authRes = await fetch("/api/auth/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential: response.credential }),
+      });
 
-    const handleCredentialResponse = async (response) => {
-      setLoading(true);
-      setError("");
-      try {
-        const authRes = await fetch("/api/auth/google", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ credential: response.credential }),
-        });
-
-        if (!authRes.ok) {
-          const errData = await authRes.json();
-          throw new Error(errData.error || "Authentication failed");
-        }
-
-        const data = await authRes.json();
-        localStorage.setItem("token", data.token);
-        setToken(data.token);
-        setUser(data.user);
-      } catch (err) {
-        console.error("Google Auth callback error:", err);
-        setError(err.message || "Verification failed. Please try again.");
-      } finally {
-        setLoading(false);
+      if (!authRes.ok) {
+        const errData = await authRes.json().catch(() => ({}));
+        throw new Error(errData.error || "Authentication failed");
       }
-    };
 
-    const checkGoogleLoaded = setInterval(() => {
-      if (window.google?.accounts?.id) {
-        clearInterval(checkGoogleLoaded);
-        window.google.accounts.id.initialize({
-          client_id: googleClientId,
-          callback: handleCredentialResponse,
-        });
-      }
-    }, 100);
-
-    return () => clearInterval(checkGoogleLoaded);
-  }, [token, loading, googleClientId]);
-
-  // Render the Google button every time the login tab becomes visible.
-  // This runs after LoginSection mounts so googleButtonRef.current is valid.
-  useEffect(() => {
-    if (activeTab !== "login" || loading || token || !googleClientId) return;
-
-    const timer = setTimeout(() => {
-      if (window.google?.accounts?.id && googleButtonRef.current) {
-        window.google.accounts.id.renderButton(googleButtonRef.current, {
-          theme: "outline",
-          size: "large",
-          width: "100%",
-          shape: "rectangular",
-          text: "signin_with",
-        });
-      }
-    }, 50);
-
-    return () => clearTimeout(timer);
-  }, [activeTab, loading, token, googleClientId]);
+      const data = await authRes.json();
+      localStorage.setItem("token", data.token);
+      setToken(data.token);
+      setUser(data.user);
+    } catch (err) {
+      console.error("Google Auth callback error:", err);
+      setError(err.message || "Verification failed. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const handleLogout = () => {
     localStorage.removeItem("token");
@@ -295,7 +258,8 @@ function App() {
   return (
     <LoginSection
       error={error}
-      googleButtonRef={googleButtonRef}
+      googleClientId={googleClientId}
+      onGoogleCredential={handleGoogleCredential}
       onGuestAccess={() => navigate("uploader")}
       onDevLogin={handleDevLogin}
     />
