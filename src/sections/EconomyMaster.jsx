@@ -1,9 +1,19 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import {
+  ArrowLeft, ArrowRight, BookOpenText, Search, ListTree, FileQuestion, PieChart, NotebookPen, Star,
+  Lightbulb, Newspaper, Check, FileText, RotateCcw, Layers, Target, Clock, ChevronDown, List,
+} from 'lucide-react';
+import { cn } from '../components/tdh/ui/utils';
+import { Ring } from '../components/tdh/reader/Reader';
 import LoadingSpinner from '../components/LoadingSpinner';
 import BookmarkButton from '../components/study/BookmarkButton';
 import NoteModal from '../components/study/NoteModal';
+import QuoteText from '../components/study/QuoteText';
 import SelectionToNote from '../components/study/SelectionToNote';
-import TopicBody from '../components/economy/TopicBody';
+import TopicBody, { KeyTerms } from '../components/economy/TopicBody';
+import { fixText, topicTitle } from '../lib/economyText';
+import { useReadingFont } from '../components/tdh/reader/readerPrefs';
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../components/tdh/ui/sheet';
 import SourcePageModal from '../components/economy/SourcePageModal';
 import TopicPyqsModal, { PyqEdgeTab } from '../components/economy/TopicPyqs';
 import PyqTrends from '../components/economy/PyqTrends';
@@ -14,10 +24,15 @@ import { listItems, deleteItem } from '../lib/studyApi';
 import { peekJump, clearJump } from '../lib/studyJump';
 import {
   listThemes, getTheme, getThemePyqs, getTopic, searchTopics, getRevision, setProgress, SOURCE_LABEL,
+  getMasterSubject, isEconomySubject,
 } from '../lib/economyApi';
 
 // ---------------------------------------------------------------------------
-// Economy Master File — the 144-page master PDF turned into a theme-wise study module.
+// Economy Master File — the 144-page master PDF turned into a theme-wise study module. Since the
+// Master File hub (sections/MasterFile.jsx) the same screen shows every subject's Master File:
+// the hub sets the subject in lib/economyApi. Economy mixes three sets of notes (Forum / Part B /
+// Vision); the other subjects are one set of test notes, so they group by test ("Test 22", "F-21")
+// and show each topic's answer letter instead.
 //   Home   : theme cards with my progress, "continue", revision due, search across topics
 //   Theme  : sticky bar (Topics · PYQs · Progress · Notes · Bookmarks) over topic cards that
 //            keep the PDF's bold / highlights / ✓✕ marks, with read→revised→mastered tracking,
@@ -25,12 +40,28 @@ import {
 // ---------------------------------------------------------------------------
 
 const TABS = [
-  { key: 'topics', label: 'Topics', icon: '☰' },
-  { key: 'pyqs', label: 'PYQs', icon: '✎' },
-  { key: 'progress', label: 'Progress', icon: '◔' },
-  { key: 'notes', label: 'Notes', icon: '🗒' },
-  { key: 'bookmarks', label: 'Bookmarks', icon: '★' },
+  { key: 'topics', label: 'Topics', icon: ListTree },
+  { key: 'pyqs', label: 'PYQs', icon: FileQuestion },
+  { key: 'progress', label: 'Progress', icon: PieChart },
+  { key: 'notes', label: 'Notes', icon: NotebookPen },
+  { key: 'bookmarks', label: 'Bookmarks', icon: Star },
 ];
+
+// Soft card shadow shared with the PYQ & TDH Research pages.
+const CARD = 'rounded-2xl border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04),0_12px_32px_-22px_rgba(31,26,20,0.18)]';
+const WRAP = 'w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8';
+const PRIMARY_BTN = 'inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-brand text-text-on-accent text-[14px] font-semibold cursor-pointer hover:bg-brand-hover transition-colors';
+const OUTLINE_BTN = 'inline-flex items-center gap-2 h-10 px-4 rounded-lg border border-border-default bg-surface text-text-secondary text-[14px] font-semibold cursor-pointer hover:border-brand/50 hover:text-text-primary transition-colors';
+const EmptyState = ({ icon: Icon, text, children }) => (
+  <div className={`${CARD} border-dashed shadow-none text-center px-6 py-14 space-y-3`}>
+    <span className="mx-auto grid size-12 place-items-center rounded-xl bg-sunken text-text-tertiary"><Icon className="size-6" /></span>
+    <p className="text-[15.5px] text-text-secondary max-w-md mx-auto">{text}</p>
+    {children}
+  </div>
+);
+const Eyebrow = ({ children, className = '' }) => (
+  <p className={`text-[12px] font-semibold uppercase tracking-[0.14em] text-text-tertiary ${className}`}>{children}</p>
+);
 
 const STATUS = {
   read: { label: 'Read', cls: 'bg-status-info-bg text-status-info-text border-status-info-text/30' },
@@ -39,9 +70,32 @@ const STATUS = {
 };
 
 const PREFS_KEY = 'economy_prefs_v1';
+const PREFS_DEFAULT = { plain: false, outline: false, size: 'md', sans: false };
 const loadPrefs = () => {
-  try { return { plain: false, outline: false, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return { plain: false, outline: false }; }
+  try { return { ...PREFS_DEFAULT, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return PREFS_DEFAULT; }
 };
+
+// Reading text size + font for the notes, applied as CSS variables that TopicBody reads.
+const TEXT_SIZES = { sm: '15.5px', md: '17px', lg: '19px' };
+const SERIF = "'Literata', 'Source Serif 4', Georgia, serif";
+const readingVars = (prefs) => ({
+  '--em-fs': TEXT_SIZES[prefs.size] || TEXT_SIZES.md,
+  '--em-font': prefs.sans ? 'inherit' : SERIF,
+});
+
+// Each chapter mixes topics from three sets of notes. Read them set by set, in the notes' own order.
+const SOURCE_ORDER = ['forum', 'partB', 'vision'];
+const SOURCE_FULL = { forum: 'Forum notes', partB: 'Part B notes', vision: 'Vision notes' };
+const sourceRank = (s) => { const i = SOURCE_ORDER.indexOf(s); return i < 0 ? 99 : i; };
+const testLabel = (ref) => (ref ? ref.replace(/^TEST\s*-?\s*/i, 'Test ') : '');
+// Grouping / label for a topic: its notes set for Economy, its test for the other subjects.
+const groupOf = (t) => (isEconomySubject() ? t.source : t.testRef || '');
+const groupLabel = (g) => (isEconomySubject() ? SOURCE_FULL[g] || SOURCE_LABEL[g] : testLabel(g) || 'Notes');
+const srcLabel = (t) => (isEconomySubject() ? SOURCE_LABEL[t.source] : testLabel(t.testRef));
+const sortForReading = (list) => (!isEconomySubject() ? [...list].sort((a, b) => a.order - b.order) : [...list].sort((a, b) =>
+  sourceRank(a.source) - sourceRank(b.source)
+  || (a.number ?? 1e6) - (b.number ?? 1e6)
+  || a.order - b.order));
 const savePrefs = (p) => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* private mode */ } };
 
 const emRef = (topicId) => ({ refType: 'em_topic', economyTopicId: topicId });
@@ -73,8 +127,9 @@ const Chip = ({ active, onClick, children, title }) => (
     type="button"
     onClick={onClick}
     title={title}
-    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors whitespace-nowrap ${
-      active ? 'bg-brand text-text-on-accent border-brand' : 'bg-surface text-text-secondary border-border-default hover:bg-surface-raised'
+    aria-pressed={active}
+    className={`h-9 px-3.5 rounded-full text-[13px] font-semibold border cursor-pointer transition-colors whitespace-nowrap flex-shrink-0 ${
+      active ? 'bg-brand text-text-on-accent border-brand shadow-sm' : 'bg-surface text-text-secondary border-border-default hover:border-brand/50 hover:text-text-primary'
     }`}
   >
     {children}
@@ -89,17 +144,17 @@ const ProgressBar = ({ parts, total, className = 'h-1.5' }) => (
   </div>
 );
 
-export default function EconomyMaster() {
+export default function EconomyMaster({ onHub, initialJump = null }) {
   const [view, setView] = useState(() => {
-    const j = peekJump('economy_master');
+    const j = initialJump || peekJump('economy_master');
     return j?.themeKey ? { kind: 'theme', key: j.themeKey, tab: 'topics', focus: j.topicId || null } : { kind: 'home' };
   });
 
   // A jump from My Notes may carry only the topic id — resolve its theme.
   useEffect(() => {
-    const j = peekJump('economy_master');
+    const j = initialJump || peekJump('economy_master');
     if (!j) return;
-    clearJump();
+    if (!initialJump) clearJump();
     if (j.themeKey || !j.topicId) return;
     getTopic(j.topicId)
       .then(({ topic }) => setView({ kind: 'theme', key: topic.themeKey, tab: 'topics', focus: topic._id }))
@@ -122,12 +177,21 @@ export default function EconomyMaster() {
       />
     );
   }
-  return <HomeView onOpenTheme={openTheme} />;
+  return <HomeView onOpenTheme={openTheme} onHub={onHub} />;
 }
 
 // ============================================================================ home
 
-function HomeView({ onOpenTheme }) {
+const SUBJECT_COPY = {
+  economy: { blurb: (n, c) => `${n} topics across ${c} syllabus chapters — Forum, Part B and Vision notes merged chapter by chapter, with our own research on every topic.`, search: 'SDF, Phillips curve, FRBM' },
+  polity: { blurb: (n, c) => `${n} topics across ${c} themes — test notes arranged theme by theme, with the answer to every question.`, search: 'Preamble, Article 356, Anti-defection' },
+  environment: { blurb: (n, c) => `${n} topics across ${c} themes — test notes arranged theme by theme, with the answer to every question.`, search: 'Keeling curve, Ramsar, wet-bulb' },
+};
+const copyFor = () => SUBJECT_COPY[getMasterSubject().key] || { blurb: (n, c) => `${n} topics across ${c} themes.`, search: 'any topic' };
+
+function HomeView({ onOpenTheme, onHub }) {
+  const subj = getMasterSubject();
+  const econ = subj.key === 'economy';
   const [data, setData] = useState(null);
   const [due, setDue] = useState([]);
   const [error, setError] = useState('');
@@ -160,133 +224,175 @@ function HomeView({ onOpenTheme }) {
   }, { topics: 0, done: 0, mastered: 0 });
 
   const dueByTheme = due.reduce((m, d) => ({ ...m, [d.themeKey]: [...(m[d.themeKey] || []), d] }), {});
+  const coveredPct = totals.topics ? Math.round((totals.done / totals.topics) * 100) : 0;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-widest text-brand">Prelims · Economy</p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-text-primary mt-1">Economy Master File</h1>
-          <p className="text-sm text-text-secondary mt-1.5 max-w-xl">
-            {totals.topics} topics across {data.themes.length} syllabus chapters. Forum, Part B and Vision notes merged chapter by chapter.
-          </p>
-        </div>
-        <div className="flex items-center gap-4 bg-surface border border-border-default rounded-2xl px-4 py-3">
-          <div>
-            <p className="text-2xl font-bold text-text-primary tabular-nums">{totals.topics ? Math.round((totals.done / totals.topics) * 100) : 0}%</p>
-            <p className="text-[11px] text-text-tertiary font-semibold">covered</p>
-          </div>
-          <div className="w-px h-9 bg-border-default" />
-          <div className="text-[11px] text-text-secondary space-y-0.5">
-            <p><span className="font-bold text-text-primary tabular-nums">{totals.done}</span> read</p>
-            <p><span className="font-bold text-text-primary tabular-nums">{totals.mastered}</span> mastered</p>
-          </div>
-        </div>
-      </header>
-
-      {data.admin && data.themes.some((t) => !t.isPublished) && (
-        <p className="text-xs text-status-warning-text bg-status-warning-bg rounded-xl px-4 py-2.5">
-          Admin preview: themes marked “Draft” are hidden from students until you publish them in Economy Data.
-        </p>
+    <div className={`${WRAP} py-6 sm:py-10 space-y-8 overflow-x-clip`}>
+      {/* Hero: light panel with a thin brand strip, like the PYQ & TDH Research landing */}
+      {onHub && (
+        <button onClick={onHub} className="inline-flex items-center gap-2 h-10 -mb-3 text-[14px] font-semibold text-text-secondary hover:text-brand cursor-pointer">
+          <ArrowLeft className="size-4" /> All Master Files
+        </button>
       )}
+      <header className={`relative overflow-hidden ${CARD} px-5 pt-8 pb-6 sm:px-10 sm:pt-10 sm:pb-8`}>
+        <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-700 via-emerald-500 to-teal-400" />
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="max-w-3xl space-y-3">
+            <p className="inline-flex items-center gap-2 rounded-full bg-accent-soft-bg px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-brand ring-1 ring-brand/15">
+              <BookOpenText className="size-3.5" /> Prelims · {subj.title}
+            </p>
+            <h1 className="font-display text-[34px] sm:text-[46px] font-semibold leading-[1.05] tracking-[-0.02em] text-text-primary">
+              {subj.title} <span className="text-brand">Master File</span>
+            </h1>
+            <p className="text-[16px] sm:text-[17px] leading-7 text-text-secondary">
+              {copyFor().blurb(totals.topics, data.themes.length)}
+            </p>
+          </div>
+          <div className="flex items-center gap-5 rounded-2xl border border-border-default bg-page/60 px-5 py-4 self-start lg:self-auto">
+            <div className="relative grid place-items-center">
+              <Ring value={coveredPct} size={64} done={coveredPct === 100} />
+              <span className="absolute text-[15px] font-bold tabular-nums text-text-primary">{coveredPct}%</span>
+            </div>
+            <dl className="grid grid-cols-3 gap-5">
+              {[[totals.done, 'Read'], [totals.mastered, 'Mastered'], [due.length, 'Due today']].map(([n, l]) => (
+                <div key={l}>
+                  <dd className="text-[22px] font-semibold tabular-nums text-text-primary leading-none">{n}</dd>
+                  <dt className="mt-1.5 text-[12px] font-medium text-text-tertiary whitespace-nowrap">{l}</dt>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
 
-      <div className="relative">
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search all topics — e.g. SDF, Phillips curve, FRBM…"
-          className="w-full bg-surface border border-border-default rounded-2xl pl-11 pr-4 py-3 text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-brand"
-        />
-        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-text-tertiary" aria-hidden="true">⌕</span>
+        <div className="relative mt-7">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-5 text-text-tertiary pointer-events-none" aria-hidden="true" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={`Search all topics — e.g. ${copyFor().search}…`}
+            className="w-full h-13 bg-page border border-border-default rounded-xl pl-12 pr-4 py-3.5 text-[16px] text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-brand focus:ring-4 focus:ring-brand/10 transition"
+          />
+        </div>
         {results && (
-          <div className="mt-2 bg-surface border border-border-default rounded-2xl divide-y divide-border-default max-h-[60vh] overflow-y-auto">
-            {results.length === 0 && <p className="px-4 py-3 text-sm text-text-tertiary">No topics match “{query}”.</p>}
+          <div className="mt-2 rounded-xl border border-border-default bg-surface divide-y divide-border-default max-h-[60vh] overflow-y-auto">
+            {results.length === 0 && <p className="px-4 py-4 text-[15px] text-text-tertiary">No topics match “{query}”.</p>}
             {results.map((r) => (
               <button
                 key={r._id}
                 onClick={() => onOpenTheme(r.themeKey, { focus: r._id })}
-                className="w-full text-left px-4 py-3 hover:bg-surface-raised cursor-pointer"
+                className="w-full text-left px-4 sm:px-5 py-3.5 hover:bg-surface-raised cursor-pointer flex items-start gap-3"
               >
-                <p className="text-sm font-semibold text-text-primary">{r.title}</p>
-                <p className="text-[11px] text-text-tertiary font-semibold mt-0.5">{r.themeTitle} · {SOURCE_LABEL[r.source]}</p>
-                {r.snippet && !r.inTitle && <p className="text-xs text-text-secondary mt-1 line-clamp-2">{r.snippet}</p>}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15.5px] font-semibold text-text-primary">{r.title}</span>
+                  <span className="block text-[13px] text-text-tertiary mt-0.5">{r.themeTitle}{econ ? ` · ${SOURCE_LABEL[r.source]}` : ''}</span>
+                  {r.snippet && !r.inTitle && <span className="block text-[14px] text-text-secondary mt-1 line-clamp-2">{r.snippet}</span>}
+                </span>
+                <ArrowRight className="size-4 mt-1 text-text-tertiary flex-shrink-0" />
               </button>
             ))}
           </div>
         )}
-      </div>
+      </header>
+
+      {data.admin && data.themes.some((t) => !t.isPublished) && (
+        <p className="text-[14px] text-status-warning-text bg-status-warning-bg rounded-xl px-4 py-3">
+          Admin preview: themes marked “Draft” are hidden from students until you publish them in Master File Data.
+        </p>
+      )}
 
       {(data.resume || due.length > 0) && (
-        <div className="grid sm:grid-cols-2 gap-3">
+        <div className="grid md:grid-cols-2 gap-4">
           {data.resume && (
             <button
               onClick={() => onOpenTheme(data.resume.themeKey, { focus: data.resume.topicId })}
-              className="text-left bg-brand text-text-on-accent rounded-2xl px-5 py-4 cursor-pointer hover:bg-brand-hover transition-colors"
+              className={`group text-left ${CARD} border-brand/30 bg-gradient-to-br from-accent-soft-bg to-surface px-5 py-5 cursor-pointer hover:border-brand/60 hover:-translate-y-0.5 transition-all flex items-center gap-4`}
             >
-              <p className="text-[11px] font-bold uppercase tracking-wider opacity-80">Continue where you left off</p>
-              <p className="font-semibold mt-1 line-clamp-1">{data.resume.title}</p>
-              <p className="text-xs opacity-80 mt-0.5">{data.themes.find((t) => t.key === data.resume.themeKey)?.title}</p>
+              <span className="grid size-12 place-items-center rounded-xl bg-brand text-text-on-accent flex-shrink-0"><BookOpenText className="size-6" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[12px] font-semibold uppercase tracking-[0.14em] text-brand">Continue where you left off</span>
+                <span className="block font-display text-[20px] font-semibold text-text-primary mt-0.5 line-clamp-1">{data.resume.title}</span>
+                <span className="block text-[14px] text-text-secondary">{data.themes.find((t) => t.key === data.resume.themeKey)?.title}</span>
+              </span>
+              <ArrowRight className="size-5 text-brand group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
             </button>
           )}
           {due.length > 0 && (
-            <div className="bg-surface border border-status-warning-text/30 rounded-2xl px-5 py-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-status-warning-text">Due for revision today · {due.length}</p>
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {Object.entries(dueByTheme).map(([key, list]) => (
-                  <button
-                    key={key}
-                    onClick={() => onOpenTheme(key, { tab: 'progress' })}
-                    className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-status-warning-bg text-status-warning-text cursor-pointer hover:opacity-80"
-                  >
-                    {list[0].themeTitle} · {list.length}
-                  </button>
-                ))}
+            <div className={`${CARD} px-5 py-5 flex items-start gap-4`}>
+              <span className="grid size-12 place-items-center rounded-xl bg-status-warning-bg text-status-warning-text flex-shrink-0"><RotateCcw className="size-6" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-status-warning-text">Due for revision today · {due.length}</p>
+                <div className="flex flex-wrap gap-2 mt-2.5">
+                  {Object.entries(dueByTheme).map(([key, list]) => (
+                    <button
+                      key={key}
+                      onClick={() => onOpenTheme(key, { tab: 'progress' })}
+                      className="h-9 text-[14px] font-semibold px-3.5 rounded-full bg-status-warning-bg text-status-warning-text cursor-pointer hover:opacity-80"
+                    >
+                      {list[0].themeTitle} · {list.length}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}
         </div>
       )}
 
-      <PyqTrends admin={data.admin} onOpenTheme={onOpenTheme} />
+      {econ && <PyqTrends admin={data.admin} onOpenTheme={onOpenTheme} />}
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {data.themes.map((t, i) => {
-          const p = t.progress;
-          const done = p.read + p.revised + p.mastered;
-          return (
-            <button
-              key={t.key}
-              onClick={() => onOpenTheme(t.key)}
-              className="group text-left bg-surface border border-border-default rounded-2xl p-5 hover:border-brand hover:shadow-md transition-all cursor-pointer flex flex-col gap-3"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold text-text-tertiary tabular-nums">Chapter {String(i + 1).padStart(2, '0')}</p>
-                  <h2 className="font-display text-lg font-semibold text-text-primary leading-snug group-hover:text-brand transition-colors">{t.title}</h2>
+      <section className="space-y-4">
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <Eyebrow>Syllabus</Eyebrow>
+            <h2 className="font-display text-[26px] sm:text-[30px] font-semibold text-text-primary leading-tight">Chapters</h2>
+          </div>
+          <p className="text-[14px] text-text-tertiary">{data.themes.length} chapters · {totals.topics} topics</p>
+        </div>
+        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {data.themes.map((t, i) => {
+            const p = t.progress;
+            const done = p.read + p.revised + p.mastered;
+            return (
+              <button
+                key={t.key}
+                onClick={() => onOpenTheme(t.key)}
+                className={`group text-left ${CARD} p-5 sm:p-6 hover:-translate-y-0.5 hover:border-brand/50 hover:shadow-[0_24px_50px_-28px_rgba(13,122,86,0.4)] transition-all cursor-pointer flex flex-col gap-4`}
+              >
+                <div className="flex items-start gap-4">
+                  <span className="font-display text-[22px] font-semibold tabular-nums text-text-tertiary group-hover:text-brand transition-colors leading-none pt-1 w-8 flex-shrink-0">{String(i + 1).padStart(2, '0')}</span>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-display text-[19px] sm:text-[20px] font-semibold text-text-primary leading-snug group-hover:text-brand transition-colors">{fixText(t.title)}</h3>
+                    <div className="flex flex-wrap gap-1.5 mt-2.5">
+                      <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold px-2.5 py-1 rounded-full bg-sunken text-text-secondary"><Layers className="size-3.5" />{t.topicCount} topics</span>
+                      {t.pyqTopicCount > 0 && <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-200"><Target className="size-3.5" />{t.pyqTopicCount} PYQ-tagged</span>}
+                      {!t.isPublished && <span className="text-[12px] font-bold uppercase px-2.5 py-1 rounded-full bg-status-warning-bg text-status-warning-text">Draft</span>}
+                      {t.isPublished && t.due > 0 && <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold px-2.5 py-1 rounded-full bg-status-warning-bg text-status-warning-text"><Clock className="size-3.5" />{t.due} due</span>}
+                    </div>
+                  </div>
                 </div>
-                {!t.isPublished && <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-status-warning-bg text-status-warning-text">Draft</span>}
-                {t.isPublished && t.due > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-status-warning-bg text-status-warning-text whitespace-nowrap">{t.due} due</span>}
-              </div>
-              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-text-tertiary font-semibold">
-                <span>{t.topicCount} topics</span>
-                {t.pyqTopicCount > 0 && <span>· {t.pyqTopicCount} PYQ-tagged</span>}
-                <span>· {Object.entries(t.bySource).map(([s, n]) => `${SOURCE_LABEL[s]} ${n}`).join(' / ')}</span>
-              </div>
-              <div className="mt-auto space-y-1.5">
-                <ProgressBar
-                  total={t.topicCount}
-                  parts={[[p.mastered, 'bg-status-success-text'], [p.revised, 'bg-status-warning-text'], [p.read, 'bg-status-info-text']]}
-                />
-                <p className="text-[11px] text-text-secondary font-semibold tabular-nums">
-                  {done ? `${done}/${t.topicCount} read · ${p.mastered} mastered` : 'Not started'}
-                </p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
+                {econ && (
+                  <p className="text-[13px] text-text-tertiary pl-12">
+                    {Object.entries(t.bySource).map(([s, n]) => `${SOURCE_LABEL[s]} ${n}`).join('  ·  ')}
+                  </p>
+                )}
+                <div className="mt-auto pl-12 space-y-2">
+                  <ProgressBar
+                    className="h-2"
+                    total={t.topicCount}
+                    parts={[[p.mastered, 'bg-status-success-text'], [p.revised, 'bg-status-warning-text'], [p.read, 'bg-status-info-text']]}
+                  />
+                  <div className="flex items-center justify-between text-[13px] tabular-nums">
+                    <span className="font-medium text-text-secondary">{done ? `${done}/${t.topicCount} read · ${p.mastered} mastered` : 'Not started'}</span>
+                    <span className="inline-flex items-center gap-1 font-semibold text-brand opacity-0 group-hover:opacity-100 transition-opacity">Open <ArrowRight className="size-3.5" /></span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
       {data.themes.length === 0 && (
-        <p className="text-sm text-text-tertiary text-center py-16">The Economy Master File isn’t published yet.</p>
+        <p className="text-[15px] text-text-tertiary text-center py-16">The {getMasterSubject().title} Master File isn’t published yet.</p>
       )}
     </div>
   );
@@ -308,6 +414,8 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
   const [deck, setDeck] = useState(null);         // topics being revised
   const [flash, setFlash] = useState('');
   const [notesVersion, setNotesVersion] = useState(0);
+  const [tocOpen, setTocOpen] = useState(false);
+  useReadingFont();
   const pendingFocus = useRef(focus);
   const bookmarks = useBookmarks('economy_master');
 
@@ -361,7 +469,7 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
     const c = { read: 0, revised: 0, mastered: 0, due: 0, bySource: {} };
     for (const t of topics) {
       const p = progress[t._id];
-      const s = (c.bySource[t.source] ||= { total: 0, done: 0 });
+      const s = (c.bySource[groupOf(t)] ||= { total: 0, done: 0 });
       s.total++;
       if (p?.status) { c[p.status]++; s.done++; }
       if (isDue(p)) c.due++;
@@ -370,22 +478,23 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
   }, [topics, progress]);
   const done = counts.read + counts.revised + counts.mastered;
 
-  const visible = useMemo(() => topics.filter((t) => {
-    if (source && t.source !== source) return false;
+  const ordered = useMemo(() => sortForReading(topics), [topics]);
+  const visible = useMemo(() => ordered.filter((t) => {
+    if (source && groupOf(t) !== source) return false;
     const p = progress[t._id];
     if (show === 'todo') return !p?.status;
     if (show === 'due') return isDue(p);
     if (show === 'pyq') return t.pyqTags.length > 0 || t.pyqCount > 0;
     return true;
-  }), [topics, progress, source, show]);
+  }), [ordered, progress, source, show]);
 
   const bookmarked = useMemo(() => topics.filter((t) => bookmarks.isBookmarked(emRef(t._id))), [topics, bookmarks]);
 
   if (error) {
     return (
       <div className="max-w-4xl mx-auto p-6 space-y-3">
-        <button onClick={onBack} className="text-xs font-bold text-brand cursor-pointer">← All chapters</button>
-        <p className="text-sm text-status-danger-text">{error}</p>
+        <button onClick={onBack} className={OUTLINE_BTN}><ArrowLeft className="size-4" />All chapters</button>
+        <p className="text-[15px] text-status-danger-text">{error}</p>
       </div>
     );
   }
@@ -398,70 +507,124 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
   return (
     <div className="min-h-screen">
       {/* Sticky study bar — always on top while reading */}
-      <div className="sticky z-40 bg-page/95 backdrop-blur border-b border-border-default" style={{ top: navH }}>
-        <div className="max-w-4xl lg:max-w-6xl xl:max-w-[1440px] mx-auto px-4 sm:px-6 pt-3">
-          <div className="flex items-center gap-3">
-            <button onClick={onBack} className="w-8 h-8 flex items-center justify-center rounded-lg border border-border-default hover:bg-surface-raised cursor-pointer text-text-secondary flex-shrink-0" aria-label="All chapters">←</button>
+      <div className="sticky z-40 bg-page/95 backdrop-blur border-b border-border-default shadow-[0_8px_24px_-20px_rgba(31,26,20,0.35)]" style={{ top: navH }}>
+        <div className={`${WRAP} pt-3 sm:pt-4`}>
+          <div className="flex items-center gap-3 sm:gap-4">
+            <button onClick={onBack} className="size-11 flex items-center justify-center rounded-xl border border-border-default bg-surface hover:border-brand/50 hover:text-brand cursor-pointer text-text-secondary flex-shrink-0 transition-colors" aria-label="All chapters" title="All chapters">
+              <ArrowLeft className="size-5" />
+            </button>
             <div className="min-w-0 flex-1">
-              <h1 className="font-display text-lg sm:text-xl font-semibold text-text-primary truncate leading-tight">{data.theme.title}</h1>
-              <div className="flex items-center gap-2 mt-1">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand">{getMasterSubject().title} Master File</p>
+              <h1 className="font-display text-[20px] sm:text-[24px] font-semibold text-text-primary truncate leading-tight">{data.theme.title}</h1>
+            </div>
+            <div className="hidden md:flex items-center gap-3 flex-shrink-0">
+              <div className="w-32 lg:w-56">
                 <ProgressBar
-                  className="h-1 max-w-[220px]"
+                  className="h-2"
                   total={topics.length}
                   parts={[[counts.mastered, 'bg-status-success-text'], [counts.revised, 'bg-status-warning-text'], [counts.read, 'bg-status-info-text']]}
                 />
-                <span className="text-[11px] font-semibold text-text-tertiary tabular-nums whitespace-nowrap">{done}/{topics.length}</span>
-                {counts.due > 0 && <span className="text-[10px] font-bold text-status-warning-text whitespace-nowrap">· {counts.due} due</span>}
               </div>
+              <span className="text-[14px] font-semibold text-text-secondary tabular-nums whitespace-nowrap">{done}<span className="text-text-tertiary font-normal">/{topics.length} read</span></span>
+              {counts.due > 0 && <span className="inline-flex items-center gap-1 text-[13px] font-semibold px-2.5 py-1 rounded-full bg-status-warning-bg text-status-warning-text whitespace-nowrap"><Clock className="size-3.5" />{counts.due} due</span>}
             </div>
+            <button
+              onClick={() => setTocOpen(true)}
+              className="h-11 px-3 sm:px-4 inline-flex items-center gap-2 rounded-xl border border-border-default bg-surface text-[14px] font-semibold text-text-secondary hover:border-brand/50 hover:text-brand cursor-pointer flex-shrink-0 transition-colors"
+              title="All topics in this chapter"
+            >
+              <List className="size-5" /><span className="hidden sm:inline">Contents</span>
+            </button>
           </div>
-          <nav className="flex gap-1 mt-2.5 -mb-px overflow-x-auto no-scrollbar" aria-label="Theme sections">
+          <div className="md:hidden flex items-center gap-2 mt-2">
+            <ProgressBar
+              className="h-1.5 flex-1"
+              total={topics.length}
+              parts={[[counts.mastered, 'bg-status-success-text'], [counts.revised, 'bg-status-warning-text'], [counts.read, 'bg-status-info-text']]}
+            />
+            <span className="text-[13px] font-semibold text-text-tertiary tabular-nums">{done}/{topics.length}</span>
+            {counts.due > 0 && <span className="text-[12px] font-bold text-status-warning-text">· {counts.due} due</span>}
+          </div>
+          <nav className="flex gap-1 mt-2 -mb-px overflow-x-auto no-scrollbar" aria-label="Theme sections">
             {TABS.map((t) => {
               const badge = t.key === 'bookmarks' ? bookmarked.length : t.key === 'progress' && counts.due ? counts.due : null;
+              const Icon = t.icon;
               return (
                 <button
                   key={t.key}
                   onClick={() => { setTab(t.key); window.scrollTo({ top: 0 }); }}
-                  className={`flex items-center gap-1.5 px-3 py-2 text-xs font-bold border-b-2 cursor-pointer whitespace-nowrap transition-colors ${
+                  aria-current={tab === t.key ? 'page' : undefined}
+                  className={`flex items-center gap-2 px-3.5 sm:px-4 h-12 text-[14.5px] font-semibold border-b-[3px] cursor-pointer whitespace-nowrap transition-colors ${
                     tab === t.key ? 'border-brand text-brand' : 'border-transparent text-text-tertiary hover:text-text-primary'
                   }`}
                 >
-                  <span aria-hidden="true">{t.icon}</span>{t.label}
-                  {badge ? <span className="text-[10px] px-1.5 rounded-full bg-sunken text-text-secondary tabular-nums">{badge}</span> : null}
+                  <Icon className="size-4" aria-hidden="true" />{t.label}
+                  {badge ? <span className={`text-[12px] min-w-5 px-1.5 rounded-full tabular-nums ${tab === t.key ? 'bg-brand text-text-on-accent' : 'bg-sunken text-text-secondary'}`}>{badge}</span> : null}
                 </button>
               );
             })}
           </nav>
         </div>
         {tab === 'topics' && (
-          <div className="border-t border-border-default">
-            <div className="max-w-4xl lg:max-w-6xl xl:max-w-[1440px] mx-auto px-4 sm:px-6 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <Chip active={!source} onClick={() => setSource('')}>All</Chip>
-              {Object.keys(counts.bySource).map((s) => (
-                <Chip key={s} active={source === s} onClick={() => setSource(s)}>{SOURCE_LABEL[s]}</Chip>
-              ))}
-              <span className="w-px h-5 bg-border-default mx-1 flex-shrink-0" />
+          <div className="border-t border-border-default bg-surface/60">
+            <div className={`${WRAP} py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar`}>
+              {isEconomySubject() && (
+                <>
+                  <span className="text-[12px] font-semibold uppercase tracking-[0.12em] text-text-tertiary mr-1 flex-shrink-0 hidden md:inline">Source</span>
+                  <Chip active={!source} onClick={() => setSource('')}>All</Chip>
+                  {Object.keys(counts.bySource).map((s) => (
+                    <Chip key={s} active={source === s} onClick={() => setSource(s)}>{SOURCE_LABEL[s]}</Chip>
+                  ))}
+                  <span className="w-px h-6 bg-border-default mx-1.5 flex-shrink-0" />
+                </>
+              )}
+              <span className="text-[12px] font-semibold uppercase tracking-[0.12em] text-text-tertiary mr-1 flex-shrink-0 hidden md:inline">Show</span>
               <Chip active={show === 'todo'} onClick={() => setShow(show === 'todo' ? 'all' : 'todo')}>Not read</Chip>
               {counts.due > 0 && <Chip active={show === 'due'} onClick={() => setShow(show === 'due' ? 'all' : 'due')}>Due</Chip>}
               <Chip active={show === 'pyq'} onClick={() => setShow(show === 'pyq' ? 'all' : 'pyq')}>Has PYQs</Chip>
-              <span className="w-px h-5 bg-border-default mx-1 flex-shrink-0" />
+              <span className="w-px h-6 bg-border-default mx-1.5 flex-shrink-0" />
+              <span className="text-[12px] font-semibold uppercase tracking-[0.12em] text-text-tertiary mr-1 flex-shrink-0 hidden md:inline">View</span>
               <Chip active={outline} onClick={() => updatePrefs({ outline: !outline })} title="Show titles only; tap a topic to open it">Outline</Chip>
               <Chip active={!prefs.plain} onClick={() => updatePrefs({ plain: !prefs.plain })} title="Show the PDF's highlights">Highlights</Chip>
+              <span className="w-px h-6 bg-border-default mx-1.5 flex-shrink-0" />
+              <span className="text-[12px] font-semibold uppercase tracking-[0.12em] text-text-tertiary mr-1 flex-shrink-0 hidden md:inline">Text</span>
+              <div className="flex h-9 rounded-full border border-border-default bg-surface overflow-hidden flex-shrink-0" role="group" aria-label="Text size">
+                {[['sm', 'text-[12px]'], ['md', 'text-[14px]'], ['lg', 'text-[16.5px]']].map(([k, cls]) => (
+                  <button
+                    key={k}
+                    onClick={() => updatePrefs({ size: k })}
+                    aria-pressed={prefs.size === k}
+                    aria-label={`Text size ${k === 'sm' ? 'small' : k === 'md' ? 'medium' : 'large'}`}
+                    className={cn('w-10 font-semibold cursor-pointer transition-colors', cls, prefs.size === k ? 'bg-brand text-text-on-accent' : 'text-text-secondary hover:text-text-primary')}
+                  >A</button>
+                ))}
+              </div>
+              <Chip active={!prefs.sans} onClick={() => updatePrefs({ sans: !prefs.sans })} title="Read the notes in a book-style serif font">Serif</Chip>
             </div>
           </div>
         )}
       </div>
 
-      <div className="max-w-4xl lg:max-w-6xl xl:max-w-[1440px] mx-auto px-4 sm:px-6 py-5 pb-24">
-        {data.theme.description && tab === 'topics' && <p className="text-sm text-text-secondary mb-4">{data.theme.description}</p>}
+      <div className={`${WRAP} sm:pl-10 lg:pl-12 py-6 pb-24`} style={readingVars(prefs)}>
+        {data.theme.description && tab === 'topics' && <p className="text-[16px] leading-7 text-text-secondary mb-5 max-w-4xl">{data.theme.description}</p>}
 
         {tab === 'topics' && (
-          <div className="space-y-3">
-            {visible.length === 0 && <p className="text-sm text-text-tertiary text-center py-12">Nothing matches these filters.</p>}
-            {visible.map((t) => (
+          <div className="space-y-5">
+            {visible.length === 0 && <p className="text-[15px] text-text-tertiary text-center py-12">Nothing matches these filters.</p>}
+            {visible.length > 0 && (source || show !== 'all') && <p className="text-[14px] text-text-tertiary">{visible.length} of {topics.length} topics</p>}
+            {visible.map((t, i) => (
+              <div key={t._id} className="space-y-5">
+                {(i === 0 || groupOf(visible[i - 1]) !== groupOf(t)) && (
+                  <SourceDivider
+                    source={groupOf(t)}
+                    total={counts.bySource[groupOf(t)]?.total || 0}
+                    done={counts.bySource[groupOf(t)]?.done || 0}
+                    first={i === 0}
+                  />
+                )}
               <TopicCard
-                key={t._id}
                 topic={t}
+                showSource={false}
                 progress={progress[t._id]}
                 open={isOpen(t._id)}
                 collapsible={outline}
@@ -473,6 +636,7 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
                 onNote={(quote = '') => setNoteFor({ topic: t, quote })}
                 onOpenPage={() => setPageFor(t)}
               />
+              </div>
             ))}
           </div>
         )}
@@ -500,13 +664,14 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
         )}
 
         {tab === 'bookmarks' && (
-          <div className="space-y-3">
+          <div className="space-y-5">
             {bookmarked.length === 0 && (
-              <p className="text-sm text-text-tertiary text-center py-12">Tap ☆ on any topic to keep it here for quick revision.</p>
+              <EmptyState icon={Star} text="Tap ☆ on any topic to keep it here for quick revision." />
             )}
             {bookmarked.length > 0 && (
-              <div className="flex justify-end">
-                <button onClick={() => setDeck(bookmarked)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-brand text-text-on-accent cursor-pointer">Revise bookmarks as flashcards</button>
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-[15px] text-text-secondary">{bookmarked.length} bookmarked topic{bookmarked.length > 1 ? 's' : ''}</p>
+                <button onClick={() => setDeck(bookmarked)} className={PRIMARY_BTN}><RotateCcw className="size-4" />Revise as flashcards</button>
               </div>
             )}
             {bookmarked.map((t) => (
@@ -540,6 +705,7 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
       {pageFor && <SourcePageModal pages={pageFor.pages} title={pageFor.title} onClose={() => setPageFor(null)} />}
       {deck && (
         <RevisionDeck
+          style={readingVars(prefs)}
           topics={deck}
           progress={progress}
           plain={prefs.plain}
@@ -547,8 +713,48 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
           onClose={() => setDeck(null)}
         />
       )}
+      <Sheet open={tocOpen} onOpenChange={setTocOpen}>
+        <SheetContent className="w-[min(92vw,400px)]" onOpenAutoFocus={(e) => e.preventDefault()}>
+          <div className="border-b border-border-default px-5 py-4 pr-12">
+            <SheetTitle className="font-display text-[19px]">{data.theme.title}</SheetTitle>
+            <SheetDescription className="text-[13.5px] mt-0.5">{topics.length} topics · {done} read</SheetDescription>
+          </div>
+          <div className="flex-1 overflow-y-auto [scrollbar-width:thin] pb-6">
+            {(isEconomySubject() ? SOURCE_ORDER.filter((src) => counts.bySource[src]) : [...new Set(ordered.map(groupOf))]).map((src) => (
+              <section key={src}>
+                <p className="sticky top-0 z-10 bg-surface/95 backdrop-blur px-5 pt-4 pb-2 text-[12px] font-semibold uppercase tracking-[0.14em] text-text-tertiary">
+                  {groupLabel(src)} · {counts.bySource[src].done}/{counts.bySource[src].total}
+                </p>
+                <ul>
+                  {ordered.filter((t) => groupOf(t) === src).map((t) => {
+                    const st = progress[t._id]?.status;
+                    return (
+                      <li key={t._id}>
+                        <button
+                          onClick={() => { setTocOpen(false); setTimeout(() => scrollToTopic(t._id), 220); }}
+                          className="w-full min-h-[44px] flex items-start gap-3 px-5 py-2.5 text-left hover:bg-surface-raised cursor-pointer"
+                        >
+                          <span className={cn(
+                            'mt-0.5 grid size-6 shrink-0 place-items-center rounded-md text-[11.5px] font-semibold tabular-nums',
+                            st === 'mastered' ? 'bg-status-success-bg text-status-success-text' : st ? 'bg-accent-soft-bg text-brand' : 'bg-sunken text-text-tertiary',
+                          )}>
+                            {st ? <Check className="size-3.5" /> : (t.number ?? '•')}
+                          </span>
+                          <span className="min-w-0 flex-1 text-[14.5px] leading-snug text-text-primary">{topicTitle(t)}</span>
+                          {t.pyqCount > 0 && <span className="mt-0.5 text-[11.5px] font-bold px-1.5 rounded bg-indigo-900 text-white dark:bg-indigo-500/30 dark:text-indigo-100">{t.pyqCount} PYQ</span>}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        </SheetContent>
+      </Sheet>
+
       {(flash || bookmarks.error) && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] bg-ink-900 text-paper-0 text-xs font-semibold px-4 py-2 rounded-full shadow-lg">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] bg-ink-900 text-paper-0 text-[14px] font-semibold px-5 py-2.5 rounded-full shadow-lg">
           {flash || bookmarks.error}
         </div>
       )}
@@ -558,7 +764,17 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
 
 // ============================================================================ topic card
 
-function TopicCard({ topic: t, progress: p, open = true, collapsible = false, onToggleOpen, plain, bookmarked, onBookmark, onStatus, onNote, onOpenPage }) {
+function SourceDivider({ source, total, done, first }) {
+  return (
+    <div className={cn('flex items-center gap-3', !first && 'pt-6')}>
+      <span className="text-[13px] font-semibold uppercase tracking-[0.16em] text-brand whitespace-nowrap">{groupLabel(source)}</span>
+      <span className="h-px flex-1 bg-border-default" />
+      <span className="text-[13px] font-medium text-text-tertiary tabular-nums whitespace-nowrap">{done}/{total} read</span>
+    </div>
+  );
+}
+
+function TopicCard({ topic: t, progress: p, showSource = true, open = true, collapsible = false, onToggleOpen, plain, bookmarked, onBookmark, onStatus, onNote, onOpenPage }) {
   const status = p?.status || null;
   const due = isDue(p);
   // "Mains angle" lines are no longer shown — older drafts still have them.
@@ -568,92 +784,137 @@ function TopicCard({ topic: t, progress: p, open = true, collapsible = false, on
   const [pyqsOpen, setPyqsOpen] = useState(false);
   const closePyqs = useCallback(() => setPyqsOpen(false), []);
 
-  return (
-    <article id={`em-topic-${t._id}`} className={`relative bg-surface border border-border-default rounded-2xl transition-shadow scroll-mt-40 ${hasPyqs || t.pyqTags.length ? 'border-l-4 border-l-indigo-600 dark:border-l-indigo-400' : ''}`}>
-      {hasPyqs && <PyqEdgeTab count={t.pyqCount} onClick={() => setPyqsOpen(true)} />}
-      {pyqsOpen && <TopicPyqsModal topicId={t._id} count={t.pyqCount} title={t.title} onClose={closePyqs} />}
-      <header
-        className={`flex items-start gap-3 px-4 sm:px-5 pt-4 ${open ? 'pb-2' : 'pb-4'} ${collapsible ? 'cursor-pointer' : ''}`}
-        onClick={collapsible ? onToggleOpen : undefined}
-      >
-        <span className="font-display text-sm font-semibold text-text-tertiary tabular-nums pt-0.5 w-6 flex-shrink-0 text-right">{t.number ?? '•'}</span>
-        <div className="min-w-0 flex-1">
-          <h3 className="font-semibold text-text-primary leading-snug">{t.title}</h3>
-          <div className="flex flex-wrap items-center gap-1.5 mt-1">
-            <span className="text-[10px] font-bold uppercase tracking-wide text-text-tertiary">{SOURCE_LABEL[t.source]}</span>
-            {t.pyqTags.map((tag) => (
-              <span key={tag} className="text-[11px] font-black px-2 py-0.5 rounded-md bg-amber-400 text-indigo-950">🎯 Asked in {tag}</span>
-            ))}
-            {hasPyqs && <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-md bg-indigo-900 text-white dark:bg-indigo-500/30 dark:text-indigo-100">{t.pyqCount} PYQ{t.pyqCount > 1 ? 's' : ''}</span>}
-            {status && <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${STATUS[status].cls}`}>{STATUS[status].label}</span>}
-            {due && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-status-warning-bg text-status-warning-text">Revise today</span>}
-          </div>
-        </div>
-        <div className="flex-shrink-0" onClick={(e) => e.stopPropagation()}>
-          <BookmarkButton compact active={bookmarked} onToggle={onBookmark} />
-        </div>
-        {collapsible && <span className={`text-text-tertiary text-xs pt-1 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true">▾</span>}
-      </header>
-
-      {open && (
-        <>
-          <div className={`px-4 sm:px-5 sm:pl-14 pb-3 ${hasExtras ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-5' : ''}`}>
-            <SelectionToNote onAdd={(text) => onNote(text)}>
-              <TopicBody blocks={t.blocks} plain={plain} className={hasExtras ? '' : 'max-w-[75ch]'} />
-            </SelectionToNote>
-
-            {/* Value addition: below the notes on small screens; on wide ones green + blue sit side by side to the right */}
-            {hasExtras && (
-              <aside className="mt-3 lg:mt-0 self-start rounded-xl bg-surface-raised border border-border-default overflow-hidden divide-y divide-border-default">
-                {t.facts?.length > 0 && (
-                  <div className="px-4 py-3 border-l-4 border-l-status-success-text">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-status-success-text mb-1.5">Conceptual depth</p>
-                    <ul className="space-y-1.5 text-[13px] text-text-secondary leading-relaxed">
-                      {t.facts.map((f, i) => <li key={i}>{f}</li>)}
-                    </ul>
-                  </div>
-                )}
-                {researchLines.length > 0 && (
-                  <div className="px-4 py-3 border-l-4 border-l-status-info-text">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-status-info-text mb-1.5">Additional facts &amp; peripheral knowledge</p>
-                    <div className="space-y-1 text-[13px] text-text-secondary leading-relaxed">
-                      {researchLines.map((line, i) => {
-                        const m = line.match(/^([^:]{2,24}):\s*(.*)$/);
-                        return <p key={i}>{m ? <><span className="font-semibold text-text-primary">{m[1]}:</span> {m[2]}</> : line}</p>;
-                      })}
-                    </div>
-                  </div>
-                )}
-                {t.extrasStatus === 'draft' && <p className="px-4 py-2 text-[10px] font-bold text-status-warning-text">Admin preview — these add-ons are still a draft.</p>}
-              </aside>
-            )}
-          </div>
-
-
-          <footer className="flex flex-wrap items-center gap-1.5 px-4 sm:pl-14 sm:pr-5 py-3 border-t border-border-default">
-            <div className="flex rounded-lg border border-border-default overflow-hidden" role="group" aria-label="Progress">
+  // Read / Revised / Mastered, Note, original page — a footer row, or (wide screens, topics
+  // without add-ons) a side panel so the empty half of the card is put to use.
+  const actions = (side) => (
+    <>
+            <div className={cn('flex rounded-lg border border-border-default overflow-hidden bg-surface', side && 'w-full')} role="group" aria-label="Progress">
               {['read', 'revised', 'mastered'].map((s) => (
                 <button
                   key={s}
                   onClick={() => onStatus(status === s ? null : s)}
                   aria-pressed={status === s}
-                  className={`px-2.5 py-1.5 text-[11px] font-bold cursor-pointer transition-colors border-r last:border-r-0 border-border-default ${
-                    status === s ? STATUS[s].cls : 'bg-surface text-text-tertiary hover:text-text-primary'
-                  }`}
+                  className={cn(
+                    side && 'flex-1 justify-center', 'h-10 px-3 sm:px-3.5 text-[13.5px] font-semibold cursor-pointer transition-colors border-r last:border-r-0 border-border-default inline-flex items-center gap-1.5',
+                    status === s ? STATUS[s].cls : 'text-text-tertiary hover:text-text-primary hover:bg-surface-raised',
+                  )}
                 >
-                  {status === s ? '✓ ' : ''}{STATUS[s].label}
+                  {status === s && <Check className="size-3.5" />}{STATUS[s].label}
                 </button>
               ))}
             </div>
-            <button onClick={() => onNote('')} className="px-2.5 py-1.5 rounded-lg border border-border-default text-[11px] font-bold text-text-secondary hover:text-text-primary hover:border-brand cursor-pointer">✎ Note</button>
+            <button onClick={() => onNote('')} className={cn('inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border border-border-default bg-surface text-[13.5px] font-semibold text-text-secondary hover:text-text-primary hover:border-brand/50 cursor-pointer', side && 'w-full')}>
+              <NotebookPen className="size-4" />Note
+            </button>
             {t.pages?.length > 0 && (
-              <button onClick={onOpenPage} className="px-2.5 py-1.5 rounded-lg border border-border-default text-[11px] font-bold text-text-secondary hover:text-text-primary hover:border-brand cursor-pointer">
-                Original page{t.pages.length > 1 ? 's' : ''} · p.{t.pages.join(', ')}
+              <button onClick={onOpenPage} className={cn('inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg border border-border-default bg-surface text-[13.5px] font-semibold text-text-secondary hover:text-text-primary hover:border-brand/50 cursor-pointer', side && 'w-full')}>
+                <FileText className="size-4" />Original page{t.pages.length > 1 ? 's' : ''} · p.{t.pages.join(', ')}
               </button>
             )}
             {p?.nextReviewAt && status !== 'mastered' && !due && (
-              <span className="ml-auto text-[10px] font-semibold text-text-tertiary">Next revision {relDays(p.nextReviewAt)}</span>
+              <span className={cn('inline-flex items-center gap-1.5 text-[13px] font-medium text-text-tertiary', !side && 'ml-auto')}><Clock className="size-3.5" />Next revision {relDays(p.nextReviewAt)}</span>
             )}
+    </>
+  );
+
+  const tagged = hasPyqs || t.pyqTags.length > 0;
+
+  return (
+    <article id={`em-topic-${t._id}`} className={cn('relative scroll-mt-40 rounded-2xl border border-teal-900/10 bg-surface shadow-[0_1px_2px_rgba(15,60,55,0.05)] transition-shadow hover:shadow-[0_6px_24px_-12px_rgba(15,90,80,0.3)] dark:border-teal-300/10')}>
+      <span aria-hidden className={cn('pointer-events-none absolute inset-y-0 left-0 w-1 rounded-l-2xl bg-gradient-to-b', tagged ? 'from-indigo-500 to-indigo-700' : 'from-teal-500 to-teal-700')} />
+      {hasPyqs && <PyqEdgeTab count={t.pyqCount} onClick={() => setPyqsOpen(true)} />}
+      {pyqsOpen && <TopicPyqsModal topicId={t._id} count={t.pyqCount} title={t.title} onClose={closePyqs} />}
+      <header
+        className={cn('flex items-start gap-3 sm:gap-4 px-4 sm:px-6 pt-5', open ? 'pb-3' : 'pb-5', collapsible && 'cursor-pointer')}
+        onClick={collapsible ? onToggleOpen : undefined}
+      >
+        <span className={cn(
+          'grid size-9 place-items-center rounded-lg font-display text-[15px] font-semibold tabular-nums flex-shrink-0',
+          status === 'mastered' ? 'bg-status-success-bg text-status-success-text' : 'bg-teal-50 text-teal-800 ring-1 ring-teal-700/10 dark:bg-teal-950/50 dark:text-teal-200 dark:ring-teal-300/15',
+        )}>
+          {status ? <Check className="size-4" /> : (t.number ?? '•')}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="font-display text-[19px] sm:text-[21px] font-semibold text-text-primary leading-snug tracking-[-0.01em]">{topicTitle(t)}</h3>
+          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+            {showSource && srcLabel(t) && <span className="text-[12px] font-semibold uppercase tracking-[0.1em] px-2 py-0.5 rounded-md bg-sunken text-text-tertiary">{srcLabel(t)}</span>}
+            {t.answer && <span className="text-[12.5px] font-semibold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-900 ring-1 ring-teal-700/15 dark:bg-teal-950/50 dark:text-teal-100 dark:ring-teal-300/15" title="The answer to this test question">Answer ({t.answer})</span>}
+            {t.pyqTags.map((tag) => (
+              <span key={tag} className="inline-flex items-center gap-1 text-[12.5px] font-bold px-2.5 py-0.5 rounded-md bg-amber-300 text-indigo-950"><Target className="size-3.5" />Asked in {tag}</span>
+            ))}
+            {hasPyqs && (
+              <button type="button" onClick={(e) => { e.stopPropagation(); setPyqsOpen(true); }} className="text-[12.5px] font-bold px-2.5 py-0.5 rounded-md bg-indigo-900 text-white hover:bg-indigo-700 cursor-pointer dark:bg-indigo-500/30 dark:text-indigo-100">
+                {t.pyqCount} PYQ{t.pyqCount > 1 ? 's' : ''} →
+              </button>
+            )}
+            {status && <span className={`text-[12.5px] font-semibold px-2 py-0.5 rounded-md border ${STATUS[status].cls}`}>{STATUS[status].label}</span>}
+            {due && <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold px-2 py-0.5 rounded-md bg-status-warning-bg text-status-warning-text"><Clock className="size-3.5" />Revise today</span>}
+          </div>
+        </div>
+        <div className="flex-shrink-0" onClick={(e) => e.stopPropagation()}>
+          <BookmarkButton compact active={bookmarked} onToggle={onBookmark} />
+        </div>
+        {collapsible && <ChevronDown className={cn('size-5 text-text-tertiary mt-1.5 transition-transform flex-shrink-0', open && 'rotate-180')} aria-hidden="true" />}
+      </header>
+
+      {open && (
+        <>
+          <div className={cn('px-4 sm:px-6 sm:pl-[4.75rem] pb-5 lg:grid lg:gap-6', hasExtras ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]' : 'lg:grid-cols-[minmax(0,1fr)_260px] xl:gap-12')}>
+            <SelectionToNote onAdd={(text) => onNote(text)}>
+              <TopicBody blocks={t.blocks} images={t.images} title={t.title} plain={plain} onOpenPage={t.pages?.length ? onOpenPage : undefined} className={hasExtras ? "" : "max-w-[78ch]"} />
+              <div className={hasExtras ? '' : 'max-w-[78ch]'}><KeyTerms blocks={t.blocks} /></div>
+            </SelectionToNote>
+
+            {!hasExtras && (
+              <aside className="hidden lg:flex flex-col gap-2 self-start rounded-xl border border-border-default bg-page/50 p-3.5">
+                <p className="px-0.5 pb-1 text-[12px] font-semibold uppercase tracking-[0.14em] text-text-tertiary">Your progress</p>
+                {actions(true)}
+              </aside>
+            )}
+
+            {/* Value addition: below the notes on small screens; on wide ones it sits to the right */}
+            {hasExtras && (
+              <aside className="mt-5 lg:mt-0 self-start space-y-3">
+                {t.facts?.length > 0 && (
+                  <section className="relative overflow-hidden rounded-xl border border-teal-900/15 bg-teal-50/50 px-5 py-4 sm:px-6 dark:border-teal-300/15 dark:bg-teal-950/25">
+                    <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-teal-600 via-teal-500 to-emerald-400" />
+                    <p className="flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-[0.16em] text-teal-800 dark:text-teal-300 mb-3">
+                      <span className="grid size-6 place-items-center rounded-md bg-teal-100 text-teal-800 ring-1 ring-teal-700/15 dark:bg-teal-900/50 dark:text-teal-200"><Lightbulb className="size-3.5" /></span>
+                      Conceptual depth
+                    </p>
+                    <ul className="space-y-2.5 text-[length:calc(var(--em-fs,17px)-1.5px)] [font-family:var(--em-font,inherit)] text-text-primary/85 leading-[1.7]">
+                      {t.facts.map((f, i) => (
+                        <li key={i} className="flex gap-3"><span aria-hidden className="mt-[0.75em] size-[5px] rounded-full bg-teal-600/70 flex-shrink-0" /><span>{fixText(f)}</span></li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {researchLines.length > 0 && (
+                  <section className="rounded-xl border border-amber-300/50 bg-gradient-to-br from-amber-50 to-orange-50/60 px-5 py-4 sm:px-6 dark:border-amber-800/50 dark:from-amber-950/30 dark:to-orange-950/20">
+                    <p className="flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-[0.16em] text-amber-800 dark:text-amber-300 mb-3">
+                      <span className="grid size-6 place-items-center rounded-md bg-amber-100 text-amber-800 ring-1 ring-amber-700/15 dark:bg-amber-900/50 dark:text-amber-200"><Newspaper className="size-3.5" /></span>
+                      Additional facts &amp; peripheral knowledge
+                    </p>
+                    <div className="space-y-2.5 text-[length:calc(var(--em-fs,17px)-1.5px)] [font-family:var(--em-font,inherit)] text-amber-950/85 leading-[1.7] dark:text-amber-50/85">
+                      {researchLines.map((line, i) => {
+                        const m = fixText(line).match(/^([^:]{2,24}):\s*(.*)$/);
+                        return m ? (
+                          <p key={i}>
+                            <span className="inline-block mr-1.5 font-sans text-[11.5px] font-semibold uppercase tracking-wide px-1.5 py-px rounded bg-amber-200/60 text-amber-900 dark:bg-amber-300/15 dark:text-amber-200 align-[2px]">{m[1]}</span>
+                            {m[2]}
+                          </p>
+                        ) : <p key={i}>{fixText(line)}</p>;
+                      })}
+                    </div>
+                  </section>
+                )}
+                {t.extrasStatus === 'draft' && <p className="px-1 text-[13px] font-semibold text-status-warning-text">Admin preview — these add-ons are still a draft.</p>}
+              </aside>
+            )}
+          </div>
+
+          <footer className={cn('flex flex-wrap items-center gap-2 px-4 sm:pl-[4.75rem] sm:pr-6 py-3.5 border-t border-border-default bg-page/40 rounded-b-2xl', !hasExtras && 'lg:hidden')}>
+            {actions(false)}
           </footer>
         </>
       )}
@@ -696,16 +957,16 @@ function PyqsTab({ themeKey, topics, onOpenTopic }) {
   const withPyqs = topics.filter((t) => t.pyqCount > 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       {withPyqs.length > 0 && (
         <section>
-          <h2 className="text-xs font-bold uppercase tracking-wider text-text-tertiary mb-1">PYQs by topic</h2>
-          <p className="text-xs text-text-secondary mb-2">Open a topic to read its notes and try the PYQs asked on it.</p>
-          <div className="bg-surface border border-border-default rounded-2xl divide-y divide-border-default">
+          <h2 className="font-display text-[22px] font-semibold text-text-primary mb-1">PYQs by topic</h2>
+          <p className="text-[15px] text-text-secondary mb-3">Open a topic to read its notes and try the PYQs asked on it.</p>
+          <div className={`${CARD} divide-y divide-border-default overflow-hidden`}>
             {withPyqs.map((t) => (
-              <button key={t._id} onClick={() => onOpenTopic(t._id)} className="w-full text-left px-4 py-3 hover:bg-surface-raised cursor-pointer flex items-center justify-between gap-3">
-                <span className="text-sm text-text-primary font-semibold min-w-0">{t.title} <span className="text-[10px] font-bold uppercase tracking-wide text-text-tertiary">{SOURCE_LABEL[t.source]}</span></span>
-                <span className="text-[11px] font-bold text-brand whitespace-nowrap">{t.pyqCount} PYQ{t.pyqCount > 1 ? 's' : ''} →</span>
+              <button key={t._id} onClick={() => onOpenTopic(t._id)} className="w-full text-left px-4 sm:px-5 py-3.5 min-h-[52px] hover:bg-surface-raised cursor-pointer flex items-center justify-between gap-3">
+                <span className="text-[15.5px] text-text-primary font-semibold min-w-0">{t.title} <span className="ml-1 text-[12px] font-semibold uppercase tracking-wide text-text-tertiary">{srcLabel(t)}</span></span>
+                <span className="text-[14px] font-semibold text-brand whitespace-nowrap">{t.pyqCount} PYQ{t.pyqCount > 1 ? 's' : ''} →</span>
               </button>
             ))}
           </div>
@@ -713,37 +974,37 @@ function PyqsTab({ themeKey, topics, onOpenTopic }) {
       )}
 
       <section>
-        <h2 className="text-xs font-bold uppercase tracking-wider text-text-tertiary mb-2">Practise PYQs</h2>
+        <h2 className="font-display text-[22px] font-semibold text-text-primary mb-3">Practise PYQs</h2>
         {data.linked?.topics?.length ? (
           <div className="grid sm:grid-cols-2 gap-2">
             {data.linked.topics.map((t) => (
               <button
                 key={t.topic}
                 onClick={() => setRun({ subject: data.linked.subject, topic: t.topic })}
-                className="text-left bg-surface border border-border-default rounded-xl px-4 py-3 hover:border-brand cursor-pointer flex items-center justify-between gap-3"
+                className={`text-left ${CARD} px-5 py-4 hover:border-brand/50 cursor-pointer flex items-center justify-between gap-3`}
               >
-                <span className="text-sm font-semibold text-text-primary">{t.topic}</span>
-                <span className="text-[11px] font-bold text-brand whitespace-nowrap">{t.count} Qs →</span>
+                <span className="text-[15.5px] font-semibold text-text-primary">{t.topic}</span>
+                <span className="text-[14px] font-semibold text-brand whitespace-nowrap">{t.count} Qs →</span>
               </button>
             ))}
           </div>
         ) : (
-          <p className="text-sm text-text-tertiary bg-surface border border-dashed border-border-default rounded-xl px-4 py-5 text-center">
+          <p className="text-[15px] text-text-tertiary bg-surface border border-dashed border-border-default rounded-2xl px-5 py-8 text-center">
             {withPyqs.length ? 'A timed practice set for this theme is coming soon — try the PYQs by topic above.' : 'Theme-wise MCQ practice for this theme is coming soon.'}
           </p>
         )}
       </section>
 
       <section>
-        <h2 className="text-xs font-bold uppercase tracking-wider text-text-tertiary mb-1">Asked in exams</h2>
-        <p className="text-xs text-text-secondary mb-2">Topics the Master File marks with the paper they came from.</p>
-        {data.tagged.length === 0 && <p className="text-sm text-text-tertiary">None in this theme.</p>}
-        <div className="bg-surface border border-border-default rounded-2xl divide-y divide-border-default">
+        <h2 className="font-display text-[22px] font-semibold text-text-primary mb-1">Asked in exams</h2>
+        <p className="text-[15px] text-text-secondary mb-3">Topics the Master File marks with the paper they came from.</p>
+        {data.tagged.length === 0 && <p className="text-[15px] text-text-tertiary">None in this theme.</p>}
+        <div className={`${CARD} divide-y divide-border-default overflow-hidden`}>
           {data.tagged.map((t) => (
-            <button key={t._id} onClick={() => onOpenTopic(t._id)} className="w-full text-left px-4 py-3 hover:bg-surface-raised cursor-pointer flex items-center justify-between gap-3">
-              <span className="text-sm text-text-primary font-semibold min-w-0">{t.title}</span>
+            <button key={t._id} onClick={() => onOpenTopic(t._id)} className="w-full text-left px-4 sm:px-5 py-3.5 min-h-[52px] hover:bg-surface-raised cursor-pointer flex items-center justify-between gap-3">
+              <span className="text-[15.5px] text-text-primary font-semibold min-w-0">{t.title}</span>
               <span className="flex flex-wrap justify-end gap-1 flex-shrink-0">
-                {t.pyqTags.map((tag) => <span key={tag} className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-accent-soft-bg text-brand">{tag}</span>)}
+                {t.pyqTags.map((tag) => <span key={tag} className="text-[12.5px] font-semibold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">{tag}</span>)}
               </span>
             </button>
           ))}
@@ -766,57 +1027,57 @@ function ProgressTab({ topics, progress, counts, bookmarked, onOpenTopic, onRevi
     .slice(0, 8);
 
   const Stat = ({ n, label, cls }) => (
-    <div className="bg-surface border border-border-default rounded-2xl px-4 py-3">
-      <p className={`text-2xl font-bold tabular-nums ${cls}`}>{n}</p>
-      <p className="text-[11px] font-semibold text-text-tertiary">{label}</p>
+    <div className={`${CARD} px-5 py-4`}>
+      <p className={`text-[30px] font-semibold tabular-nums leading-none ${cls}`}>{n}</p>
+      <p className="mt-2 text-[14px] font-medium text-text-tertiary">{label}</p>
     </div>
   );
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+    <div className="space-y-8">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat n={total - done} label="Not started" cls="text-text-primary" />
         <Stat n={counts.read} label="Read once" cls="text-status-info-text" />
         <Stat n={counts.revised} label="Revised" cls="text-status-warning-text" />
         <Stat n={counts.mastered} label="Mastered" cls="text-status-success-text" />
       </div>
 
-      <section className="bg-surface border border-border-default rounded-2xl p-4 space-y-3">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-text-tertiary">By source</h2>
+      {isEconomySubject() && <section className={`${CARD} p-5 sm:p-6 space-y-4`}>
+        <h2 className="font-display text-[20px] font-semibold text-text-primary">By source</h2>
         {Object.entries(counts.bySource).map(([s, v]) => (
           <div key={s} className="flex items-center gap-3">
-            <span className="w-16 text-xs font-semibold text-text-secondary">{SOURCE_LABEL[s]}</span>
-            <ProgressBar className="h-2 flex-1" total={v.total} parts={[[v.done, 'bg-brand']]} />
-            <span className="w-16 text-right text-[11px] font-semibold text-text-tertiary tabular-nums">{v.done}/{v.total}</span>
+            <span className="w-20 text-[14px] font-semibold text-text-secondary">{SOURCE_LABEL[s]}</span>
+            <ProgressBar className="h-2.5 flex-1" total={v.total} parts={[[v.done, 'bg-brand']]} />
+            <span className="w-20 text-right text-[14px] font-semibold text-text-tertiary tabular-nums">{v.done}/{v.total}</span>
           </div>
         ))}
-      </section>
+      </section>}
 
-      <section className="space-y-2">
+      <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-text-tertiary">Due for revision · {due.length}</h2>
-          {due.length > 0 && <button onClick={() => onRevise(due)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-brand text-text-on-accent cursor-pointer">Start revision</button>}
+          <h2 className="font-display text-[20px] font-semibold text-text-primary">Due for revision · {due.length}</h2>
+          {due.length > 0 && <button onClick={() => onRevise(due)} className={PRIMARY_BTN}><RotateCcw className="size-4" />Start revision</button>}
         </div>
         {due.length === 0 ? (
-          <p className="text-sm text-text-tertiary">Nothing due. Topics you mark Read come back after 1, 3, 7 and 21 days.</p>
+          <p className="text-[15px] text-text-tertiary">Nothing due. Topics you mark Read come back after 1, 3, 7 and 21 days.</p>
         ) : (
           <TopicList topics={due} onOpenTopic={onOpenTopic} />
         )}
       </section>
 
       {upcoming.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-text-tertiary">Coming up</h2>
+        <section className="space-y-3">
+          <h2 className="font-display text-[20px] font-semibold text-text-primary">Coming up</h2>
           <TopicList topics={upcoming} onOpenTopic={onOpenTopic} right={(t) => relDays(progress[t._id].nextReviewAt)} />
         </section>
       )}
 
       <section className="flex flex-wrap gap-2">
         {readNotMastered.length > 0 && (
-          <button onClick={() => onRevise(readNotMastered)} className="text-xs font-bold px-3 py-2 rounded-lg border border-border-default hover:border-brand cursor-pointer">Quick-revise everything read ({readNotMastered.length})</button>
+          <button onClick={() => onRevise(readNotMastered)} className={OUTLINE_BTN}>Quick-revise everything read ({readNotMastered.length})</button>
         )}
         {bookmarked.length > 0 && (
-          <button onClick={() => onRevise(bookmarked)} className="text-xs font-bold px-3 py-2 rounded-lg border border-border-default hover:border-brand cursor-pointer">Revise bookmarks ({bookmarked.length})</button>
+          <button onClick={() => onRevise(bookmarked)} className={OUTLINE_BTN}>Revise bookmarks ({bookmarked.length})</button>
         )}
       </section>
     </div>
@@ -824,11 +1085,11 @@ function ProgressTab({ topics, progress, counts, bookmarked, onOpenTopic, onRevi
 }
 
 const TopicList = ({ topics, onOpenTopic, right }) => (
-  <div className="bg-surface border border-border-default rounded-2xl divide-y divide-border-default">
+  <div className={`${CARD} divide-y divide-border-default overflow-hidden`}>
     {topics.map((t) => (
-      <button key={t._id} onClick={() => onOpenTopic(t._id)} className="w-full text-left px-4 py-2.5 hover:bg-surface-raised cursor-pointer flex items-center justify-between gap-3">
-        <span className="text-sm text-text-primary min-w-0 truncate">{t.number != null ? `${t.number}. ` : ''}{t.title}</span>
-        <span className="text-[11px] font-semibold text-text-tertiary whitespace-nowrap">{right ? right(t) : SOURCE_LABEL[t.source]}</span>
+      <button key={t._id} onClick={() => onOpenTopic(t._id)} className="w-full text-left px-4 sm:px-5 py-3 min-h-[48px] hover:bg-surface-raised cursor-pointer flex items-center justify-between gap-3">
+        <span className="text-[15px] text-text-primary min-w-0 truncate">{t.number != null ? `${t.number}. ` : ''}{t.title}</span>
+        <span className="text-[13px] font-medium text-text-tertiary whitespace-nowrap">{right ? right(t) : srcLabel(t)}</span>
       </button>
     ))}
   </div>
@@ -861,25 +1122,23 @@ function NotesTab({ topics, onOpenTopic, onNew }) {
   if (!items) return <div className="py-16 flex justify-center"><LoadingSpinner /></div>;
   if (!items.length) {
     return (
-      <div className="text-center py-12 space-y-2">
-        <p className="text-sm text-text-tertiary">No notes in this theme yet.</p>
-        <p className="text-xs text-text-tertiary">Select any text in a topic, or tap ✎ Note, to add one. Every note also shows up in My Notes.</p>
-        <button onClick={onNew} className="text-xs font-bold text-brand cursor-pointer">Go to topics →</button>
-      </div>
+      <EmptyState icon={NotebookPen} text="No notes in this chapter yet. Select any text in a topic, or tap Note, to add one — every note also shows up in My Notes.">
+        <button onClick={onNew} className={OUTLINE_BTN}>Go to topics <ArrowRight className="size-4" /></button>
+      </EmptyState>
     );
   }
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {items.map((n) => {
         const t = byId.get(String(n.ref.economyTopic));
         return (
-          <article key={n._id} className="bg-surface border border-border-default rounded-2xl p-4 space-y-2">
+          <article key={n._id} className={`${CARD} p-5 space-y-3`}>
             <div className="flex items-start justify-between gap-3">
-              <button onClick={() => onOpenTopic(t._id)} className="text-left text-sm font-semibold text-text-primary hover:text-brand cursor-pointer">{t.title}</button>
-              <button onClick={() => remove(n)} className="text-[11px] font-bold text-text-tertiary hover:text-status-danger-text cursor-pointer">Delete</button>
+              <button onClick={() => onOpenTopic(t._id)} className="text-left font-display text-[18px] font-semibold text-text-primary hover:text-brand cursor-pointer">{t.title}</button>
+              <button onClick={() => remove(n)} className="h-9 px-3 rounded-lg text-[13px] font-semibold text-text-tertiary hover:text-status-danger-text hover:bg-status-danger-bg cursor-pointer">Delete</button>
             </div>
-            {n.quote && <blockquote className="text-sm text-text-secondary border-l-2 border-brand pl-3 whitespace-pre-line">{n.quote}</blockquote>}
-            {n.body && <p className="text-sm text-text-primary whitespace-pre-line">{n.body}</p>}
+            {n.quote && <blockquote className="text-[15px] leading-relaxed text-text-secondary border-l-[3px] border-brand pl-4"><QuoteText text={n.quote} /></blockquote>}
+            {n.body && <p className="text-[15.5px] leading-relaxed text-text-primary whitespace-pre-line">{n.body}</p>}
           </article>
         );
       })}
@@ -891,7 +1150,7 @@ function NotesTab({ topics, onOpenTopic, onNew }) {
 
 // Flashcards: the title first, notes on tap, then Again / Got it / Mastered — which feeds
 // the same 1-3-7-21 day ladder as the buttons on the cards.
-function RevisionDeck({ topics, progress, plain, onStatus, onClose }) {
+function RevisionDeck({ topics, progress, plain, onStatus, onClose, style }) {
   const [list] = useState(topics);
   const [i, setI] = useState(0);
   const [revealed, setRevealed] = useState(false);
@@ -920,12 +1179,12 @@ function RevisionDeck({ topics, progress, plain, onStatus, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-page flex flex-col">
+    <div className="fixed inset-0 z-[60] bg-page flex flex-col" style={style}>
       <div className="border-b border-border-default">
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center gap-3">
-          <button onClick={onClose} className="text-xs font-bold text-text-secondary hover:text-text-primary cursor-pointer">✕ Close</button>
+          <button onClick={onClose} className="h-10 px-3 rounded-lg text-[14px] font-semibold text-text-secondary hover:text-text-primary hover:bg-sunken cursor-pointer">✕ Close</button>
           <div className="flex-1"><ProgressBar total={list.length} parts={[[Math.min(i, list.length), 'bg-brand']]} /></div>
-          <span className="text-xs font-semibold text-text-tertiary tabular-nums">{Math.min(i + 1, list.length)}/{list.length}</span>
+          <span className="text-[14px] font-semibold text-text-tertiary tabular-nums">{Math.min(i + 1, list.length)}/{list.length}</span>
         </div>
       </div>
       <div className="flex-1 overflow-y-auto">
@@ -933,22 +1192,22 @@ function RevisionDeck({ topics, progress, plain, onStatus, onClose }) {
           {finished ? (
             <div className="text-center py-16 space-y-3">
               <p className="font-display text-2xl font-semibold text-text-primary">Revision done</p>
-              <p className="text-sm text-text-secondary">{tally.got} got it · {tally.mastered} mastered · {tally.again} to see again tomorrow</p>
+              <p className="text-[16px] text-text-secondary">{tally.got} got it · {tally.mastered} mastered · {tally.again} to see again tomorrow</p>
               <button onClick={onClose} className="mt-2 text-sm font-bold px-4 py-2 rounded-xl bg-brand text-text-on-accent cursor-pointer">Back to the theme</button>
             </div>
           ) : (
             <div className="space-y-5">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-text-tertiary">{SOURCE_LABEL[t.source]}{progress[t._id]?.status ? ` · ${STATUS[progress[t._id].status].label}` : ''}</p>
-                <h2 className="font-display text-2xl font-semibold text-text-primary mt-1">{t.title}</h2>
-                {!revealed && <p className="text-sm text-text-secondary mt-3">Recall what you know about this topic, then reveal the notes.</p>}
+                <p className="text-[12.5px] font-semibold uppercase tracking-[0.14em] text-text-tertiary">{srcLabel(t)}{progress[t._id]?.status ? `${srcLabel(t) ? ' · ' : ''}${STATUS[progress[t._id].status].label}` : ''}</p>
+                <h2 className="font-display text-[28px] sm:text-[32px] leading-tight font-semibold text-text-primary mt-1">{topicTitle(t)}</h2>
+                {!revealed && <p className="text-[16px] text-text-secondary mt-3">Recall what you know about this topic, then reveal the notes.</p>}
               </div>
               {revealed ? (
-                <div className="bg-surface border border-border-default rounded-2xl p-5">
-                  <TopicBody blocks={t.blocks} plain={plain} />
+                <div className={`${CARD} p-5 sm:p-6`}>
+                  <TopicBody blocks={t.blocks} images={t.images} title={t.title} plain={plain} />
                 </div>
               ) : (
-                <button onClick={() => setRevealed(true)} className="w-full py-10 rounded-2xl border-2 border-dashed border-border-default text-sm font-bold text-text-secondary hover:border-brand hover:text-brand cursor-pointer">
+                <button onClick={() => setRevealed(true)} className="w-full py-12 rounded-2xl border-2 border-dashed border-border-default text-[16px] font-semibold text-text-secondary hover:border-brand hover:text-brand cursor-pointer">
                   Show notes <span className="text-text-tertiary font-semibold">(space)</span>
                 </button>
               )}
@@ -959,9 +1218,9 @@ function RevisionDeck({ topics, progress, plain, onStatus, onClose }) {
       {!finished && revealed && (
         <div className="border-t border-border-default bg-surface">
           <div className="max-w-3xl mx-auto px-4 py-3 grid grid-cols-3 gap-2">
-            <button disabled={busy} onClick={() => answer('again')} className="py-2.5 rounded-xl text-sm font-bold bg-status-danger-bg text-status-danger-text cursor-pointer disabled:opacity-50">Again</button>
-            <button disabled={busy} onClick={() => answer('got')} className="py-2.5 rounded-xl text-sm font-bold bg-status-warning-bg text-status-warning-text cursor-pointer disabled:opacity-50">Got it</button>
-            <button disabled={busy} onClick={() => answer('mastered')} className="py-2.5 rounded-xl text-sm font-bold bg-status-success-bg text-status-success-text cursor-pointer disabled:opacity-50">Mastered</button>
+            <button disabled={busy} onClick={() => answer('again')} className="h-12 rounded-xl text-[15px] font-semibold bg-status-danger-bg text-status-danger-text cursor-pointer disabled:opacity-50">Again</button>
+            <button disabled={busy} onClick={() => answer('got')} className="h-12 rounded-xl text-[15px] font-semibold bg-status-warning-bg text-status-warning-text cursor-pointer disabled:opacity-50">Got it</button>
+            <button disabled={busy} onClick={() => answer('mastered')} className="h-12 rounded-xl text-[15px] font-semibold bg-status-success-bg text-status-success-text cursor-pointer disabled:opacity-50">Mastered</button>
           </div>
         </div>
       )}

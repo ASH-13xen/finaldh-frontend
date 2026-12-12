@@ -12,7 +12,7 @@ import { jumpTo } from '../lib/studyJump';
 
 const PAGE = 50;
 
-const SECTION_LABEL = { toppers_copy: 'Toppers Copy', question_bank: 'Question Bank', economy_master: 'Economy Master File' };
+const SECTION_LABEL = { toppers_copy: 'Toppers Copy', question_bank: 'Question Bank', economy_master: 'Master File' };
 const REF_LABEL = {
   tc_question: 'Question',
   tc_answer: 'Topper copy',
@@ -204,7 +204,7 @@ export default function MyNotes() {
           <Chip active={!section} onClick={() => pickSection('')}>All sections</Chip>
           <Chip active={section === 'toppers_copy'} onClick={() => pickSection('toppers_copy')}>Toppers Copy ({counts.toppers_copy})</Chip>
           <Chip active={section === 'question_bank'} onClick={() => pickSection('question_bank')}>Question Bank ({counts.question_bank})</Chip>
-          <Chip active={section === 'economy_master'} onClick={() => pickSection('economy_master')}>Economy ({counts.economy_master})</Chip>
+          <Chip active={section === 'economy_master'} onClick={() => pickSection('economy_master')}>Master File ({counts.economy_master})</Chip>
         </div>
         <div className="flex flex-col sm:flex-row gap-2">
           <input

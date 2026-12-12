@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { cleanQuote } from '../../lib/quoteText';
 
 // Wrap any readable text. When the student selects text inside it, a floating
 // "＋ Add to notes" button appears above the selection; clicking it calls onAdd(text).
@@ -11,7 +12,7 @@ export default function SelectionToNote({ children, onAdd, className = '' }) {
     const box = boxRef.current;
     if (!sel || sel.isCollapsed || !box || sel.rangeCount === 0) { setPop(null); return; }
     if (!box.contains(sel.anchorNode) || !box.contains(sel.focusNode)) { setPop(null); return; }
-    const text = sel.toString().trim();
+    const text = cleanQuote(sel.toString());
     if (text.length < 3) { setPop(null); return; }
     const rect = sel.getRangeAt(0).getBoundingClientRect();
     setPop({

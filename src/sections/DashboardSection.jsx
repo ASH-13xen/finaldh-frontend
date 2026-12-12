@@ -21,7 +21,7 @@ import AdminQuestionBanks from './AdminQuestionBanks';
 import ToppersCopy from './ToppersCopy';
 import AdminToppersCopy from './AdminToppersCopy';
 import MyNotes from './MyNotes';
-import EconomyMaster from './EconomyMaster';
+import MasterFile from './MasterFile';
 import AdminEconomyMaster from './AdminEconomyMaster';
 import TdhResearch from './TdhResearch';
 import AdminTdhResearch from './AdminTdhResearch';
@@ -106,7 +106,7 @@ export default function DashboardSection({ user, onLogout, activeTab, setActiveT
         )}
 
         {activeTab === 'economy_master' && (
-          <EconomyMaster />
+          <MasterFile />
         )}
 
         {activeTab === 'admin_economy_master' && (

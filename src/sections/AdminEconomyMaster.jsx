@@ -6,6 +6,7 @@ import {
   adminStatus, adminListTopics, adminUpdateTopic, adminAiExtras, adminUpdateTheme,
   adminThemeAiExtras, adminStopThemeAiExtras, adminAiExtrasJobs, adminPublishThemeExtras, adminImport, adminUploadSourcePdf, SOURCE_LABEL,
   adminListPyqs, adminPlacePyq, adminStartPyqTagging, adminStopPyqTagging, adminPyqTagging,
+  listMasterSubjects, setMasterSubject, getMasterSubject,
 } from '../lib/economyApi';
 
 // ---------------------------------------------------------------------------
@@ -13,6 +14,8 @@ import {
 // Bank PYQs, fix anything the parser got wrong, and add the "Conceptual depth" / "Additional
 // facts & peripheral knowledge" extras (hand-written or AI-drafted, then published per topic).
 // PYQs tab: place Economy Question Bank PYQs under topics (AI first, then review by hand).
+// Since the Master File hub this is "Master File Data": the subject switch on top picks which
+// subject's Master File is being edited (the PYQs tab is Economy-only).
 // ---------------------------------------------------------------------------
 
 const card = 'bg-surface border border-border-default rounded-2xl p-5';
@@ -21,7 +24,54 @@ const btnPrimary = `${btn} bg-brand text-text-on-accent hover:bg-brand-hover`;
 const btnGhost = `${btn} border border-border-default text-text-secondary hover:text-text-primary hover:border-brand`;
 const input = 'w-full bg-surface border border-border-default rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-brand';
 
+const ADMIN_SUBJECT_KEY = 'admin_master_subject';
+
 export default function AdminEconomyMaster() {
+  const [subjects, setSubjects] = useState(null);
+  const [current, setCurrent] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    listMasterSubjects()
+      .then((d) => {
+        setSubjects(d.subjects);
+        const saved = (() => { try { return sessionStorage.getItem(ADMIN_SUBJECT_KEY); } catch { return null; } })();
+        const pick = d.subjects.find((x) => x.key === saved) || d.subjects[0];
+        setMasterSubject(pick);
+        setCurrent(pick);
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+
+  const choose = (subj) => {
+    setMasterSubject(subj);
+    try { sessionStorage.setItem(ADMIN_SUBJECT_KEY, subj.key); } catch { /* private mode */ }
+    setCurrent(subj);
+  };
+
+  if (error) return <div className="max-w-6xl mx-auto p-6 text-sm text-status-danger-text">{error}</div>;
+  if (!subjects || !current) return <div className="py-24 flex justify-center"><LoadingSpinner /></div>;
+  return (
+    <>
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 -mb-2 flex flex-wrap items-center gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-text-tertiary mr-1">Master File</span>
+        {subjects.map((x) => (
+          <button
+            key={x.key}
+            onClick={() => choose(x)}
+            aria-pressed={current.key === x.key}
+            className={`h-9 px-3.5 rounded-full text-[13px] font-semibold border cursor-pointer ${current.key === x.key ? 'bg-brand text-text-on-accent border-brand' : 'bg-surface text-text-secondary border-border-default hover:border-brand/50'}`}
+          >
+            {x.title} <span className="opacity-70 tabular-nums">· {x.topicCount}</span>
+          </button>
+        ))}
+      </div>
+      <AdminSubject key={current.key} />
+    </>
+  );
+}
+
+function AdminSubject() {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState('themes'); // themes | topics | pyqs | setup
@@ -38,11 +88,11 @@ export default function AdminEconomyMaster() {
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-semibold text-text-primary">Economy Master File</h1>
+          <h1 className="font-display text-2xl font-semibold text-text-primary">{getMasterSubject().title} Master File</h1>
           <p className="text-sm text-text-secondary">{totalTopics} topics · {status.themes.filter((t) => t.isPublished).length}/{status.themes.length} themes published</p>
         </div>
         <div className="flex gap-1 bg-sunken rounded-xl p-1">
-          {[['themes', 'Themes'], ['topics', 'Topics'], ['pyqs', 'PYQs'], ['setup', 'Import & PDF']].map(([k, l]) => (
+          {[['themes', 'Themes'], ['topics', 'Topics'], ...(status.subject?.hasPyqBank !== false ? [['pyqs', 'PYQs']] : []), ['setup', 'Import & PDF']].map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)} className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${tab === k ? 'bg-surface text-text-primary shadow-sm' : 'text-text-tertiary'}`}>{l}</button>
           ))}
         </div>
@@ -108,7 +158,9 @@ function SetupPanel({ status, onChanged }) {
         <p className="text-xs text-text-secondary leading-relaxed">
           Parse the PDF on a machine with poppler installed, then upload the JSON here:
         </p>
-        <pre className="text-[11px] bg-sunken rounded-lg p-3 overflow-x-auto text-text-secondary">node scripts/parse_economy_master.mjs --file "Economy_Master_File.pdf" --out economy_master.json</pre>
+        <pre className="text-[11px] bg-sunken rounded-lg p-3 overflow-x-auto text-text-secondary">{getMasterSubject().key === 'economy'
+          ? 'node scripts/parse_economy_master.mjs --file "Economy_Master_File.pdf" --out economy_master.json'
+          : `node scripts/parse_economy_master.mjs --subject ${getMasterSubject().key} --file "<Master File PDF>" --out ${getMasterSubject().key}_master.json`}</pre>
         <input type="file" accept=".json,application/json" onChange={(e) => { setFile(e.target.files?.[0] || null); setReport(null); }} className="text-xs" />
         <div className="flex flex-wrap gap-3 text-xs text-text-secondary">
           <label className="flex items-center gap-1.5"><input type="radio" checked={mode === 'merge'} onChange={() => setMode('merge')} /> Merge (add / update)</label>
