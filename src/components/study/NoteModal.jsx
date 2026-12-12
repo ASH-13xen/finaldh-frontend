@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { createNote, listNotebooks, createNotebook, getLastNotebook, setLastNotebook, notebookOptions } from '../../lib/studyApi';
+import QuoteText from './QuoteText';
 
 const NEW_NB = '__new__';
 
@@ -91,8 +92,8 @@ export default function NoteModal({ studyRef, title, quote = '', quoteFrom = '',
               <p className={`${label} mb-1`}>
                 Selected text{quoteFrom ? ` · ${quoteFrom}` : ''}
               </p>
-              <blockquote className="font-reading text-sm text-text-primary leading-relaxed border-l-2 border-brand pl-3 max-h-40 overflow-y-auto whitespace-pre-line">
-                {quote}
+              <blockquote className="font-reading text-sm text-text-primary leading-relaxed border-l-2 border-brand pl-3 max-h-40 overflow-y-auto">
+                <QuoteText text={quote} />
               </blockquote>
             </div>
           )}
