@@ -49,6 +49,12 @@ const getNavLinks = (user, pendingReports = 0) => {
       label: <><span className="hidden sm:inline">Economy </span>Master<span className="hidden sm:inline"> File</span></>
     },
     {
+      key: 'test_notes',
+      target: 'test_notes',
+      match: (t) => t === 'test_notes',
+      label: <><span className="hidden sm:inline">Test </span>Notes</>
+    },
+    {
       key: 'pyq_tdh',
       target: 'pyq_tdh',
       match: (t) => t === 'pyq_tdh',
@@ -123,6 +129,13 @@ const getNavLinks = (user, pendingReports = 0) => {
         target: 'admin_economy_master',
         match: (t) => t === 'admin_economy_master',
         label: <><span className="hidden sm:inline">Economy </span>Data</>
+      },
+      {
+        group: 'admin',
+        key: 'admin_test_notes',
+        target: 'admin_test_notes',
+        match: (t) => t === 'admin_test_notes',
+        label: <><span className="hidden sm:inline">Test </span>Notes Data</>
       },
       {
         group: 'admin',
