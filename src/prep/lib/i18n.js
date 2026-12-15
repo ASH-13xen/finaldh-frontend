@@ -6,11 +6,12 @@ import { STRINGS3 } from './strings3';
 import { STRINGS4 } from './strings4';
 import { STRINGS5 } from './strings5';
 import { STRINGS6 } from './strings6';
+import { STRINGS7 } from './strings7';
 
 // One dictionary per language, merged from the per-phase files.
 const STRINGS = {
-  en: { ...BASE.en, ...STRINGS2.en, ...STRINGS3.en, ...STRINGS4.en, ...STRINGS5.en, ...STRINGS6.en },
-  hi: { ...BASE.hi, ...STRINGS2.hi, ...STRINGS3.hi, ...STRINGS4.hi, ...STRINGS5.hi, ...STRINGS6.hi }
+  en: { ...BASE.en, ...STRINGS2.en, ...STRINGS3.en, ...STRINGS4.en, ...STRINGS5.en, ...STRINGS6.en, ...STRINGS7.en },
+  hi: { ...BASE.hi, ...STRINGS2.hi, ...STRINGS3.hi, ...STRINGS4.hi, ...STRINGS5.hi, ...STRINGS6.hi, ...STRINGS7.hi }
 };
 
 // Hindi is switched off for now (2026-11): the section shows English only and the language switch is
@@ -47,6 +48,9 @@ export const useT = () => useContext(LangContext);
 
 // Indian digit grouping (1,23,456) in both languages; Hindi readers are used to these digits in UPSC material.
 export const fmt = (n) => (Number.isFinite(n) ? Math.round(n).toLocaleString('en-IN') : '');
+
+// This season's interviews: the "New" notice on Home and the bank's "Latest trends" collection.
+export const LATEST_YEAR = 2026;
 
 export const yearsRange = (years = []) => {
   const ys = [...new Set(years)].sort();

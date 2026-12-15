@@ -11,7 +11,7 @@ import Fold from '../components/Fold';
 import SpeakButton from '../components/SpeakButton';
 import { SplitHeading, CountUp, Highlight } from '../components/motion';
 import { gsap, useGSAP, useReveal, prefersReducedMotion } from '../lib/motion';
-import { useT, fmt, yearsRange } from '../lib/i18n';
+import { useT, fmt, yearsRange, LATEST_YEAR } from '../lib/i18n';
 import { usePrep, SCREENS } from '../lib/context';
 import { iv } from '../../lib/interviewApi';
 import { useDafCheck } from '../lib/useDafCheck';
@@ -370,6 +370,19 @@ export default function Home() {
       {/* Hero */}
       <section className="max-w-7xl mx-auto px-4 md:px-8 pt-10 md:pt-16 pb-12 md:pb-20 grid grid-cols-1 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.85fr)] gap-12 lg:gap-14 items-center">
         <div>
+          {/* Shown once the bank holds this season's interviews (LATEST_YEAR). */}
+          {corpus?.years?.includes(LATEST_YEAR) && (
+            <button
+              type="button"
+              onClick={() => go({ screen: 'live' })}
+              title={t('home.newLatestTip', { year: LATEST_YEAR })}
+              className="prep-focus group mb-5 md:mb-6 inline-flex items-center gap-2 rounded-full border border-brand/30 bg-accent-soft-bg py-1 pl-1 pr-3 text-sm font-medium text-text-primary hover:border-brand/60 transition-colors cursor-pointer"
+            >
+              <span className="rounded-full bg-brand px-2 py-0.5 text-[0.7rem] font-semibold uppercase tracking-wider text-text-on-accent">{t('home.new')}</span>
+              {t('home.newLatest', { year: LATEST_YEAR })}
+              <Icon name="arrowRight" className="w-3.5 h-3.5 text-brand transition-transform group-hover:translate-x-0.5" />
+            </button>
+          )}
           <p className="prep-eyebrow text-brand mb-4 md:mb-5">{t('home.eyebrow', { years: yearsRange(corpus?.years || []) })}</p>
           {/* The initiative's name leads; the line below says what it is. */}
           <h1 className="font-display italic font-semibold text-brand tracking-[-0.03em] leading-[0.95] text-[3.6rem] sm:text-7xl md:text-8xl lg:text-[7.2rem] pb-2">

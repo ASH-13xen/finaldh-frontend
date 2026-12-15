@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Icon from '../../components/mcq/Icon';
 import { useT, fmt } from '../lib/i18n';
 
-const YEARS = [2025, 2024, 2023, 2022, 2021, 2020];
+const YEARS = [2026, 2025, 2024, 2023, 2022, 2021, 2020];
 const OFTEN = ['hot', 'frequent', 'repeated', 'once'];
 const QTYPES = ['personal', 'situational', 'opinion', 'factual'];
 const ABOUT = ['intro', 'motivation', 'home', 'education', 'work', 'optional', 'hobby', 'eca', 'service', 'family', 'language', 'name'];

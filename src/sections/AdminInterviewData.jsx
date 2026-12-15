@@ -187,7 +187,7 @@ function TranscriptsTab() {
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <select value={filters.year} onChange={(e) => setF('year', e.target.value)} className={inputCls} aria-label="Year">
           <option value="">All years</option>
-          {[2024, 2023, 2022, 2021, 2020].map((y) => <option key={y} value={y}>{cseLabel(y)}</option>)}
+          {[2026, 2025, 2024, 2023, 2022, 2021, 2020].map((y) => <option key={y} value={y}>{cseLabel(y)}</option>)}
         </select>
         <select value={filters.reviewed} onChange={(e) => setF('reviewed', e.target.value)} className={inputCls} aria-label="Reviewed">
           <option value="">Reviewed or not</option>

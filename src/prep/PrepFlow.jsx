@@ -23,6 +23,7 @@ const Practice = lazy(() => import('./screens/Practice'));
 const Insights = lazy(() => import('./screens/Insights'));
 const MyPrep = lazy(() => import('./screens/MyPrep'));
 const Notes = lazy(() => import('./screens/Notes'));
+const Season = lazy(() => import('./screens/Season'));
 
 
 // Old deep links (interview_profile) and new ones (interview_daf) both work.
@@ -188,6 +189,9 @@ function Flow({ user, initialScreen, onLogout, onExit, onSignIn }) {
       break;
     case 'bank':
       body = <Bank key={`${view.q || ''}:${view.tab || ''}`} />;
+      break;
+    case 'live':
+      body = <Season key={view.board || ''} />;
       break;
     default:
       body = <Home />;

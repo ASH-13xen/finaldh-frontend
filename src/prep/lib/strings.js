@@ -36,6 +36,9 @@ export const STRINGS = {
 
     // home
     'home.eyebrow': 'UPSC Interview Prep · by The Dark Horse UPSC',
+    'home.new': 'New',
+    'home.newLatest': '{year} interview questions are now live',
+    'home.newLatestTip': 'This season’s interviews ({year}), board by board: what each board is asking, and every question. Tap to open.',
     'home.titleA': 'Walk into the board room knowing ',
     'home.titleHl': 'what they’ll ask.',
     'home.titleB': '',
@@ -114,6 +117,9 @@ export const STRINGS = {
     'common.back': 'वापस',
 
     'home.eyebrow': 'इंटरव्यू संस्करण',
+    'home.new': 'नया',
+    'home.newLatest': '{year} के इंटरव्यू प्रश्न अब उपलब्ध हैं',
+    'home.newLatestTip': 'इस साल ({year}) के इंटरव्यू के प्रश्न अब प्रश्न बैंक में हैं। देखने के लिए टैप करें।',
     'home.titleA': 'बोर्ड रूम में जाइए, यह जानते हुए कि ',
     'home.titleHl': 'वे क्या पूछेंगे।',
     'home.titleB': '',

@@ -15,7 +15,7 @@ import Sheet from '../components/Sheet';
 import { Chip } from '../components/badges';
 import { SplitHeading, Highlight, CountUp } from '../components/motion';
 import { gsap, useGSAP, prefersReducedMotion } from '../lib/motion';
-import { useT, fmt, yearsRange } from '../lib/i18n';
+import { useT, fmt, yearsRange, LATEST_YEAR } from '../lib/i18n';
 import { usePrep } from '../lib/context';
 import { api } from '../lib/api';
 import { errorMessage } from '../../lib/interviewApi';
@@ -136,10 +136,10 @@ export default function Bank() {
     { key: 'why', filters: { hookType: 'motivation' }, icon: 'target' },
     { key: 'situational', filters: { qtype: 'situational' }, icon: 'compass' },
     { key: 'current', filters: { shelfLife: 'event' }, icon: 'zap' },
-    { key: '2025', filters: { year: '2025' }, icon: 'calendar' },
+    { key: 'latest', filters: { year: String(LATEST_YEAR) }, icon: 'calendar', isNew: (corpus.years || []).includes(LATEST_YEAR) },
     { key: 'hobby', filters: { hookType: 'hobby' }, icon: 'heart' },
     ...(homeState ? [{ key: 'state', filters: { label: `state:${homeState}` }, icon: 'mapPin', vars: { state: homeState } }] : [])
-  ], [homeState]);
+  ], [homeState, corpus.years]);
 
   const active = Object.entries(filters);
   const chipLabel = (k, v) => {
@@ -242,7 +242,10 @@ export default function Bank() {
                 <div className="-mx-4 px-4 md:-mx-8 md:px-8 flex gap-3 overflow-x-auto pb-2 snap-x">
                   {collections.map((c) => (
                     <button key={c.key} type="button" onClick={() => applyCollection(c)} className="prep-focus prep-card prep-card-hover snap-start shrink-0 w-56 md:w-60 text-left px-5 py-5 cursor-pointer group">
-                      <Icon name={c.icon} className="w-6 h-6 text-brand" />
+                      <span className="flex items-center justify-between gap-2">
+                        <Icon name={c.icon} className="w-6 h-6 text-brand" />
+                        {c.isNew && <span className="rounded-full bg-brand px-2 py-0.5 text-[0.7rem] font-semibold uppercase tracking-wider text-text-on-accent">{t('home.new')}</span>}
+                      </span>
                       <p className="mt-4 font-display text-xl leading-snug font-semibold group-hover:text-brand transition-colors">{t(`col.${c.key}`, c.vars)}</p>
                       <p className="mt-1 text-sm text-text-tertiary">{t(`col.${c.key}.sub`, c.vars)}</p>
                     </button>

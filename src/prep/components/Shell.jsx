@@ -14,6 +14,16 @@ import CreditsPill from './credits/CreditsPill';
 
 const NAV = SCREENS.filter((s) => s.nav);
 
+// A small pulsing dot: something is coming in live (this season's interviews).
+export function LiveDot({ className = '' }) {
+  return (
+    <span className={`relative inline-flex w-2 h-2 shrink-0 ${className}`} aria-hidden="true">
+      <span className="absolute inset-0 rounded-full bg-status-danger-text/60 motion-safe:animate-ping" />
+      <span className="relative w-2 h-2 rounded-full bg-status-danger-text" />
+    </span>
+  );
+}
+
 export function LangSwitch({ className = '' }) {
   const { lang, setLang, t } = useT();
   const thumb = useRef(null);
@@ -78,7 +88,10 @@ function DesktopTabs({ screen, go }) {
             aria-current={active ? 'page' : undefined}
             className={`prep-focus relative z-10 h-10 px-4 rounded-full text-sm font-semibold whitespace-nowrap transition-colors duration-300 cursor-pointer ${active ? 'text-page' : 'text-text-secondary hover:text-text-primary'}`}
           >
-            {t(s.long || s.label)}
+            <span className="flex items-center gap-2">
+              {s.live && <LiveDot />}
+              {t(s.long || s.label, s.vars)}
+            </span>
           </button>
         );
       })}
@@ -90,7 +103,7 @@ function MobileBar({ screen, go }) {
   const { t } = useT();
   return (
     <nav aria-label={t('section.title')} className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border-subtle bg-surface/92 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]">
-      <div className="grid grid-cols-5 h-[4.25rem]">
+      <div className="grid h-[4.25rem]" style={{ gridTemplateColumns: `repeat(${MOBILE_TABS.length}, minmax(0, 1fr))` }}>
         {MOBILE_TABS.map((key) => {
           const s = SCREENS.find((x) => x.key === key);
           const active = key === screen;
@@ -102,10 +115,11 @@ function MobileBar({ screen, go }) {
               aria-current={active ? 'page' : undefined}
               className={`prep-focus flex flex-col items-center justify-center gap-1 text-[10.5px] font-semibold cursor-pointer ${active ? 'text-brand' : 'text-text-tertiary'}`}
             >
-              <span className={`flex items-center justify-center w-12 h-7 rounded-full transition-colors duration-300 ${active ? 'bg-accent-soft-bg' : ''}`}>
+              <span className={`relative flex items-center justify-center w-11 h-7 rounded-full transition-colors duration-300 ${active ? 'bg-accent-soft-bg' : ''}`}>
                 <Icon name={s.icon} className="w-5 h-5" />
+                {s.live && <LiveDot className="absolute top-0.5 right-1.5" />}
               </span>
-              <span className="leading-none">{t(s.short || s.label)}</span>
+              <span className="leading-none">{t(s.short || s.label, s.vars)}</span>
             </button>
           );
         })}

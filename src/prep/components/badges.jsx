@@ -39,8 +39,8 @@ export function SourceBadge({ source }) {
   );
 }
 
-// A tiny bar chart of the years a question was asked in (CSE 2020-2025).
-export function YearSpark({ yearCounts = {}, years = [2020, 2021, 2022, 2023, 2024, 2025], className = '' }) {
+// A tiny bar chart of the years a question was asked in (CSE 2020-2026).
+export function YearSpark({ yearCounts = {}, years = [2020, 2021, 2022, 2023, 2024, 2025, 2026], className = '' }) {
   const max = Math.max(1, ...years.map((y) => yearCounts[y] || 0));
   return (
     <span className={`inline-flex items-end gap-[3px] h-4 ${className}`} aria-hidden="true">

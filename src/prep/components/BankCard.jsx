@@ -1,12 +1,12 @@
 // One question in the bank: how often it was asked (the big stamp), when, by how many boards, what it was
-// about, and a save toggle. The whole card opens the deep dive.
+// about, and a save toggle. The whole card opens the deep dive. `extra` adds a line ("Asked this season by ...").
 import { YearSpark } from './badges';
 import { SaveToggle } from './PrepControls';
 import { useT, fmt } from '../lib/i18n';
 import SpeakButton from './SpeakButton';
 import { usePrep } from '../lib/context';
 
-export default function BankCard({ f, onOpen }) {
+export default function BankCard({ f, onOpen, extra = null }) {
   const { t } = useT();
   const { prep } = usePrep();
   const status = prep.items.get(f.key)?.status;
@@ -31,6 +31,7 @@ export default function BankCard({ f, onOpen }) {
           {labels.map((x) => <span key={x} className="rounded-full bg-amber-100 dark:bg-amber-400/15 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">{x}</span>)}
           {status && status !== 'todo' && <span className="text-xs font-bold text-brand">{t(`status.${status}`)}</span>}
         </div>
+        {extra && <div className="mt-2">{extra}</div>}
       </div>
     </article>
   );
