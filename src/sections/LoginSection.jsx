@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { gsap, SplitText, prefersReducedMotion } from '../lib/gsapSetup';
 import { detectInAppBrowser, externalBrowserLink, isIOS, isMobileDevice } from '../lib/inAppBrowser';
-import { loadGsi, renderGoogleButton } from '../lib/googleSignIn';
+import { loadGsi, renderGoogleButton, promptOneTap } from '../lib/googleSignIn';
 
 // Clipboard API first; app WebViews often refuse it, so fall back to the old select-and-copy trick
 const copyText = async (text) => {
@@ -44,6 +44,7 @@ export default function LoginSection({ error, googleClientId, onGoogleCredential
   const openLink = externalBrowserLink();
   const pageUrl = window.location.href;
   const [copied, setCopied] = useState(null); // null | 'ok' | 'failed'
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const handleCopyLink = async () => {
     setCopied((await copyText(pageUrl)) ? 'ok' : 'failed');
@@ -55,11 +56,14 @@ export default function LoginSection({ error, googleClientId, onGoogleCredential
     if (!googleClientId) return undefined;
     let cancelled = false;
     let check;
+    let stopOneTap = () => {};
     loadGsi()
       .then(() => {
         if (cancelled || !googleButtonRef.current) return;
         renderGoogleButton(googleButtonRef.current, googleClientId, onGoogleCredential);
         setButton('ready');
+        // Returning students get Google's "Continue as …" prompt: one tap, no button hunting.
+        if (!inAppBrowser.detected) stopOneTap = promptOneTap(googleClientId, onGoogleCredential);
         // Google draws into the box; if nothing shows up, say so rather than leave a blank card.
         check = setTimeout(() => {
           if (!cancelled && !googleButtonRef.current?.childElementCount) setButton('failed');
@@ -69,7 +73,9 @@ export default function LoginSection({ error, googleClientId, onGoogleCredential
         console.error('Google sign-in button:', err);
         if (!cancelled) setButton('failed');
       });
-    return () => { cancelled = true; clearTimeout(check); };
+    return () => { cancelled = true; clearTimeout(check); stopOneTap(); };
+    // inAppBrowser comes from the user agent, which never changes while the page is open
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [googleClientId, onGoogleCredential]);
   const buttonFailed = !googleClientId || button === 'failed';
 
@@ -117,8 +123,8 @@ export default function LoginSection({ error, googleClientId, onGoogleCredential
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
           </div>
 
-          <h2 className="font-display font-semibold text-2xl text-text-primary leading-snug">Sign In</h2>
-          <p className="text-sm text-text-secondary mt-2 font-medium">Welcome back. Authenticate securely with your Google account to access the gateway.</p>
+          <h2 className="font-display font-semibold text-2xl text-text-primary leading-snug">Sign in</h2>
+          <p className="text-sm text-text-secondary mt-2 font-medium">Use your Google account. You stay signed in on this device for 7 days.</p>
 
           {error && (
             <div className="mt-5 p-3.5 bg-status-danger-bg border border-status-danger-text/30 text-status-danger-text text-xs font-medium rounded-xl flex items-start gap-2.5">
@@ -128,49 +134,31 @@ export default function LoginSection({ error, googleClientId, onGoogleCredential
           )}
 
           {inAppBrowser.detected && (
-            <div className="mt-5 p-4 bg-status-warning-bg border border-status-warning-text/30 rounded-xl" role="alert">
-              <div className="flex items-start gap-2.5">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="w-4 h-4 mt-0.5 shrink-0 text-status-warning-text"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-text-primary leading-snug">Open this page in {browserName} to sign in</p>
-                  <p className="text-xs text-text-secondary mt-1 leading-relaxed font-medium">
-                    Google blocks sign-in inside {appName} built-in browser — that&apos;s why you see a blank white screen.
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-3.5 flex flex-col sm:flex-row gap-2">
-                {openLink && (
-                  <a
-                    href={openLink}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 bg-brand hover:bg-brand-hover text-text-on-accent rounded-lg text-xs font-sans font-bold transition-all duration-200"
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-                    Open in {browserName}
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={handleCopyLink}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 bg-surface border border-status-warning-text/30 text-status-warning-text hover:bg-status-warning-bg rounded-lg text-xs font-sans font-bold transition-all duration-200 cursor-pointer"
+            <div className="mt-6 flex flex-col gap-3">
+              {openLink ? (
+                <a
+                  href={openLink}
+                  className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 bg-brand hover:bg-brand-hover text-text-on-accent rounded-xl text-sm font-sans font-bold transition-all duration-200"
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                  <span>{copied === 'ok' ? `Copied — paste it in ${browserName}` : 'Copy link'}</span>
+                  Continue in {browserName}
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                </a>
+              ) : (
+                <button type="button" onClick={handleCopyLink} className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 bg-brand hover:bg-brand-hover text-text-on-accent rounded-xl text-sm font-sans font-bold transition-all duration-200 cursor-pointer">
+                  {copied === 'ok' ? `Link copied: paste it in ${browserName}` : `Copy link to open in ${browserName}`}
                 </button>
-              </div>
-
-              <p className="mt-3 text-[11px] text-text-secondary leading-relaxed font-medium">
-                {ios ? (
-                  <>Button not working? Tap <b className="text-text-primary">•••</b> at the top right and choose <b className="text-text-primary">Open in Safari</b>.</>
-                ) : (
-                  <>Button not working? Tap <b className="text-text-primary">⋮</b> at the top right and choose <b className="text-text-primary">Open in browser</b>.</>
-                )}
-                {' '}Or type this address in {browserName}:{' '}
-                <span className="font-mono font-semibold text-text-primary break-all select-all">{pageUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
+              )}
+              <p className="text-xs text-text-tertiary text-center leading-relaxed font-medium">
+                Google sign-in opens in {browserName}, not inside {appName === "this app's" ? 'this app' : appName.replace(/'s$/, '')}.
+                {' '}If nothing happens, tap {ios ? <b className="text-text-secondary">•••</b> : <b className="text-text-secondary">⋮</b>} and choose <b className="text-text-secondary">{ios ? 'Open in Safari' : 'Open in browser'}</b>
+                {openLink && <>, or <button type="button" onClick={handleCopyLink} className="font-bold text-brand underline underline-offset-2 cursor-pointer">{copied === 'ok' ? 'link copied' : 'copy the link'}</button></>}.
               </p>
               {copied === 'failed' && (
-                <p className="mt-2 text-[11px] font-bold text-status-warning-text">Couldn&apos;t copy here — press and hold the address above to copy it.</p>
+                <p className="text-xs text-text-secondary text-center font-medium">Copy this address: <span className="font-mono font-semibold text-text-primary break-all select-all">{pageUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span></p>
               )}
+              <div className="flex items-center gap-3 mt-2 text-[11px] font-bold uppercase tracking-widest text-text-tertiary">
+                <span className="flex-1 h-px bg-border-default" />already in {browserName}?<span className="flex-1 h-px bg-border-default" />
+              </div>
             </div>
           )}
 
@@ -204,26 +192,26 @@ export default function LoginSection({ error, googleClientId, onGoogleCredential
             )}
           </div>
 
-          {/* Detection can't catch every app's browser, so phones always get a way out */}
+          {/* Detection can't catch every app's browser, so phones keep a quiet way out */}
           {!inAppBrowser.detected && onMobile && (
-            <p className="-mt-3 mb-6 text-[11px] text-text-tertiary text-center leading-relaxed font-medium">
-              Blank white screen after tapping Sign in? You&apos;re in an app&apos;s built-in browser (Telegram, Instagram…).{' '}
-              {openLink && (
-                <>
-                  <a href={openLink} className="font-bold text-brand underline underline-offset-2">Open in {browserName}</a>
-                  {' or '}
-                </>
+            <div className="-mt-3 mb-6 text-center">
+              {!helpOpen ? (
+                <button type="button" onClick={() => setHelpOpen(true)} className="text-xs font-semibold text-text-tertiary hover:text-brand cursor-pointer">Trouble signing in?</button>
+              ) : (
+                <p className="text-xs text-text-secondary leading-relaxed font-medium">
+                  If you opened this link from Telegram, Instagram or WhatsApp,{' '}
+                  {openLink ? <a href={openLink} className="font-bold text-brand underline underline-offset-2">open it in {browserName}</a> : <>open it in {browserName}</>}
+                  {' '}or{' '}
+                  <button type="button" onClick={handleCopyLink} className="font-bold text-brand underline underline-offset-2 cursor-pointer">{copied === 'ok' ? 'link copied' : 'copy the link'}</button>
+                  {' '}and paste it there.
+                </p>
               )}
-              <button type="button" onClick={handleCopyLink} className="font-bold text-brand underline underline-offset-2 cursor-pointer">
-                {copied === 'ok' ? 'link copied' : 'copy the link'}
-              </button>
-              {' '}into {browserName}.
-            </p>
+            </div>
           )}
 
           <div className="border-t border-border-default pt-5 flex items-center justify-center text-[11px] font-sans font-semibold text-text-tertiary uppercase tracking-widest gap-2">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-3.5 h-3.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            Secured Session
+            Signed in securely with Google
           </div>
         </div>
       </div>

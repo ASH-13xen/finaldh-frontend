@@ -40,15 +40,36 @@ export function loadGsi(timeoutMs = 15000) {
 let initializedFor = null;
 let current = null;
 
-// Draws the button into `el` (setting the library up first if needed).
-export function renderGoogleButton(el, clientId, onCredential) {
+function ensureInitialized(clientId, onCredential) {
   current = onCredential;
   if (initializedFor !== clientId) {
-    window.google.accounts.id.initialize({ client_id: clientId, callback: (response) => current?.(response) });
+    window.google.accounts.id.initialize({
+      client_id: clientId,
+      callback: (response) => current?.(response),
+      // One Tap: the browser's own account chooser (FedCM) where supported, Safari's flow otherwise.
+      use_fedcm_for_prompt: true,
+      itp_support: true,
+      cancel_on_tap_outside: false,
+      context: 'signin'
+    });
     initializedFor = clientId;
   }
+}
+
+// Draws the button into `el` (setting the library up first if needed).
+export function renderGoogleButton(el, clientId, onCredential) {
+  ensureInitialized(clientId, onCredential);
   el.replaceChildren();
   // Google takes a width in pixels (200-400), not a percentage.
   const width = Math.max(200, Math.min(400, Math.floor(el.clientWidth || 300)));
   window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', width, shape: 'rectangular', text: 'signin_with' });
+}
+
+// "Continue as <name>" from Google One Tap, so a returning student signs in with one tap. Normal browsers only:
+// in-app browsers block Google sign-in altogether. Quietly does nothing when Google decides not to show it.
+export function promptOneTap(clientId, onCredential) {
+  if (!gsiReady()) return () => {};
+  ensureInitialized(clientId, onCredential);
+  try { window.google.accounts.id.prompt(); } catch { /* the button is still there */ }
+  return () => { try { window.google.accounts.id.cancel(); } catch { /* already closed */ } };
 }
