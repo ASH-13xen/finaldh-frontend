@@ -9,7 +9,8 @@ import { ActionButton, Chip, Modal } from '../components/mcq/ui';
 import QuestionEditor from '../components/mcq/QuestionEditor';
 import AdminMcqReports from './AdminMcqReports';
 import AdminMcqAttempts from './AdminMcqAttempts';
-import { WordFilesTab, QuestionBankTab, KasautiTestsTab, ProductPricingTab, AbhyasLiveSwitch } from './AdminMcqBank';
+import { WordFilesTab, QuestionBankTab, KasautiTestsTab, ProductPricingTab, AbhyasLiveSwitch, BankQuestionEditor } from './AdminMcqBank';
+import { KASAUTI_IN_ADMIN } from '../lib/features';
 import RazorpayPaymentDetails from '../components/RazorpayPaymentDetails';
 
 function UploadSummary({ summary }) {
@@ -920,18 +921,21 @@ function AdminMcqPurchasesTab() {
   );
 }
 
-const SUB_TABS = [
+// [id, label, badge, kasauti]. Tabs marked kasauti: true are Kasauti-only (timed tests) and are hidden while
+// KASAUTI_IN_ADMIN is false (lib/features.js explains why). Set it to true to bring them back.
+const ALL_SUB_TABS = [
   ['files', 'Word files', null],
   ['bank', 'Question bank', null],
-  ['manage', 'Create / Manage Tests', null],
-  ['sectional', 'Kasauti tests', null],
-  ['upload', 'Upload Questions (old)', null],
-  ['build', 'Build Questions', null],
+  ['manage', 'Create / Manage Tests', null, true],
+  ['sectional', 'Kasauti tests', null, true],
+  ['upload', 'Upload Questions (old)', null, true],
+  ['build', 'Build Questions', null, true],
   ['reports', 'Reported Questions', 'reports'],
-  ['attempts', 'Student Attempts', null],
+  ['attempts', 'Student Attempts', null, true],
   ['pricing', 'Pricing', null],
   ['purchases', 'Purchase Requests', null]
 ];
+const SUB_TABS = ALL_SUB_TABS.filter(([, , , kasauti]) => KASAUTI_IN_ADMIN || !kasauti);
 
 function AdminMcqDataInner() {
   const [activeSubTab, setActiveSubTab] = useState('files');
@@ -939,6 +943,7 @@ function AdminMcqDataInner() {
   const [loadingTests, setLoadingTests] = useState(true);
   const [pendingReports, setPendingReports] = useState(0);
   const [editRequest, setEditRequest] = useState(null);
+  const [bankEdit, setBankEdit] = useState(null); // an Abhyas question opened from Reported Questions
 
   const refreshTests = async () => {
     setLoadingTests(true);
@@ -959,16 +964,23 @@ function AdminMcqDataInner() {
   }, []);
 
   // "Edit question" on a report jumps to the Build tab with that question's editor open.
+  // Abhyas (question bank) questions have no test: they open in the question-bank editor right here.
+  // Test questions open in "Build Questions", which exists only while Kasauti is shown in the admin panel.
   const openEditor = (question) => {
+    if (!question.testId) {
+      setBankEdit({ ...question, numberInFile: question.numberInFile ?? question.order });
+      return;
+    }
     setEditRequest({ testId: String(question.testId), questionId: String(question._id) });
     setActiveSubTab('build');
   };
+  const canEditQuestion = (question) => !question.testId || KASAUTI_IN_ADMIN;
 
   return (
     <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
       <div className="mb-8 border-b border-border-default pb-5">
-        <h1 className="text-2xl md:text-3xl font-display font-extrabold text-text-primary tracking-tight">MCQ: Abhyas &amp; Kasauti</h1>
-        <p className="text-text-tertiary text-sm mt-1.5 font-medium">Upload Word files, keep the question bank clean, build and publish tests, set prices, and handle reports.</p>
+        <h1 className="text-2xl md:text-3xl font-display font-extrabold text-text-primary tracking-tight">{KASAUTI_IN_ADMIN ? <>MCQ: Abhyas &amp; Kasauti</> : 'MCQ: Abhyas'}</h1>
+        <p className="text-text-tertiary text-sm mt-1.5 font-medium">{KASAUTI_IN_ADMIN ? 'Upload Word files, keep the question bank clean, build and publish tests, set prices, and handle reports.' : 'Upload Word files, keep the question bank clean, set prices, and handle reports.'}</p>
       </div>
 
       <AbhyasLiveSwitch />
@@ -1003,7 +1015,7 @@ function AdminMcqDataInner() {
       ) : activeSubTab === 'build' ? (
         <BuildQuestionsTab tests={tests} loadingTests={loadingTests} refreshTests={refreshTests} editRequest={editRequest} onEditHandled={() => setEditRequest(null)} />
       ) : activeSubTab === 'reports' ? (
-        <AdminMcqReports onEditQuestion={openEditor} onCountChange={setPendingReports} />
+        <AdminMcqReports onEditQuestion={openEditor} canEditQuestion={canEditQuestion} onCountChange={setPendingReports} />
       ) : activeSubTab === 'attempts' ? (
         <AdminMcqAttempts tests={tests} />
       ) : activeSubTab === 'pricing' ? (
@@ -1011,6 +1023,7 @@ function AdminMcqDataInner() {
       ) : (
         <AdminMcqPurchasesTab />
       )}
+      {bankEdit && <BankQuestionEditor q={bankEdit} onClose={() => setBankEdit(null)} onSaved={() => setBankEdit(null)} />}
     </div>
   );
 }

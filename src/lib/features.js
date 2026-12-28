@@ -38,6 +38,16 @@ export function useAbhyasLive() {
 // admins can still build tests and prices under Manage MCQ.
 export const KASAUTI_LIVE = false;
 
+// Kasauti inside the admin panel (Manage MCQ). HIDDEN FOR NOW (2026-12-28, the owner's request): Kasauti has
+// no questions of its own yet, so admins see only Abhyas. While this is false, Manage MCQ hides:
+//   - the tabs "Create / Manage Tests", "Kasauti tests", "Upload Questions (old)", "Build Questions" and
+//     "Student Attempts" (attempt limits only exist for timed tests; Abhyas practice is unlimited),
+//   - the "One full test (Kasauti)" choice in "Word files" (every upload goes to the Abhyas question bank),
+//   - the Kasauti price block in "Pricing".
+// Nothing is deleted: the code, the API and any tests or prices already saved stay as they are. When Kasauti's
+// Word files arrive, set this to true to bring all of it back (and KASAUTI_LIVE above to open it to students).
+export const KASAUTI_IN_ADMIN = false;
+
 // The "one clear next step" layout (canvas idea 1): side menu, the Today page, phone tab bar. On for everybody
 // since 2026-12-28 (the client's "students don't know which course to use how"). Abhyas inside it stays
 // "Soon" for students until an admin makes it live. Set to false to give students back the old layout

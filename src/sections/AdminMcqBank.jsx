@@ -5,13 +5,16 @@ import Icon from '../components/mcq/Icon';
 import { ActionButton, Chip, Modal } from '../components/mcq/ui';
 import QuestionBody, { ExplanationPanel } from '../components/mcq/QuestionBody';
 import { PRODUCTS } from '../lib/mcqProducts';
-import { KASAUTI_LIVE, useAbhyasLive, setAbhyasLive } from '../lib/features';
+import { KASAUTI_LIVE, KASAUTI_IN_ADMIN, useAbhyasLive, setAbhyasLive } from '../lib/features';
 
 // Admin screens added with the Word-file overhaul:
 //   Word files      upload -> check report -> import (to the Abhyas question bank, or as one Kasauti full test)
 //   Question bank   browse, fix, retire and sign off questions
 //   Kasauti tests   full tests from Word files; (switched off) building tests from questions set aside in the bank
 //   Pricing         Abhyas and Kasauti priced separately per subject, plus Abhyas's free sample
+
+// KASAUTI_IN_ADMIN (lib/features.js) is false for now: Kasauti is hidden in Manage MCQ, so Word files only offers
+// the Abhyas question bank and Pricing shows only Abhyas prices. Set it to true to bring the Kasauti parts back.
 
 // Every question-bank question is in Abhyas for now; Kasauti gets its own questions as separate Word files.
 // The tools that set bank questions aside for Kasauti (and build tests from them) stay in the code, hidden.
@@ -230,7 +233,9 @@ export function WordFilesTab({ refreshTests }) {
         <br />Uploading the same file again later updates questions instead of duplicating them, so corrected files can simply be re-uploaded.
       </div>
 
-      <div className="grid sm:grid-cols-2 gap-3">
+      {/* Where the file goes. While Kasauti is hidden in the admin panel (KASAUTI_IN_ADMIN = false) the only
+          choice is the Abhyas question bank, so the chooser is not shown at all. */}
+      {KASAUTI_IN_ADMIN && <div className="grid sm:grid-cols-2 gap-3">
         {[
           ['bank', `Question bank (${PRODUCTS.practice.name})`, 'Questions go into topic-wise practice. Sectional tests can be built from them.', 'target'],
           ['test', `One full test (${PRODUCTS.tests.name})`, 'The whole file becomes one timed test (normally 100 questions), saved unpublished.', 'clock']
@@ -240,7 +245,7 @@ export function WordFilesTab({ refreshTests }) {
             <span><span className="block font-extrabold text-text-primary">{l}</span><span className="block text-xs text-text-secondary mt-0.5">{d}</span></span>
           </button>
         ))}
-      </div>
+      </div>}
 
       <div className="bg-surface border border-border-default rounded-2xl p-5 grid md:grid-cols-2 gap-4">
         <div className="md:col-span-2">
@@ -322,6 +327,7 @@ export function WordFilesTab({ refreshTests }) {
 
 // ---------------- question bank ----------------
 
+// Also used by Manage MCQ > Reported Questions for Abhyas questions (exported below as BankQuestionEditor).
 function EditQuestionModal({ q, onClose, onSaved }) {
   const toast = useToast();
   const [text, setText] = useState(q.questionText);
@@ -355,6 +361,8 @@ function EditQuestionModal({ q, onClose, onSaved }) {
     </Modal>
   );
 }
+
+export { EditQuestionModal as BankQuestionEditor };
 
 export function QuestionBankTab() {
   const toast = useToast();
@@ -841,18 +849,19 @@ function PriceRow({ s, onSaved }) {
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm font-extrabold text-text-primary mr-1">{s.subject}</p>
         <Chip tone={s.hasBank ? 'brand' : 'neutral'}>{s.hasBank ? 'question bank ready' : 'no question bank yet'}</Chip>
-        <Chip tone={s.hasTests ? 'brand' : 'neutral'}>{s.hasTests ? 'has tests' : 'no tests yet'}</Chip>
+        {KASAUTI_IN_ADMIN && <Chip tone={s.hasTests ? 'brand' : 'neutral'}>{s.hasTests ? 'has tests' : 'no tests yet'}</Chip>}
       </div>
       <PriceBlock
         subject={s.subject} product="practice" live={abhyasLive} configured={!!a.configured} onSaved={onSaved}
         note={PRODUCTS.practice.tagline.toLowerCase()}
         initial={{ price: String(a.price ?? 500), discountedPrice: String(a.discountedPrice || ''), useDiscount: !!a.useDiscount, isFree: !!a.isFree, previewCount: String(a.configured ? (s.previewCount ?? 5) : 5) }}
       />
-      <PriceBlock
+      {/* Kasauti's price: hidden while Kasauti is hidden in the admin panel (KASAUTI_IN_ADMIN, lib/features.js) */}
+      {KASAUTI_IN_ADMIN && <PriceBlock
         subject={s.subject} product="tests" live={KASAUTI_LIVE} configured={!!s.configured && s.hasTests} onSaved={onSaved}
         note={PRODUCTS.tests.tagline.toLowerCase()}
         initial={{ price: String(s.price), discountedPrice: String(s.discountedPrice || ''), useDiscount: !!s.useDiscount, isFree: !!s.isFree }}
-      />
+      />}
     </div>
   );
 }
@@ -864,6 +873,12 @@ export function ProductPricingTab() {
   useEffect(() => { mcq('/admin/subject-pricing').then((d) => setSubjects(d.subjects || [])).catch((err) => setError(errorMessage(err))); }, [reloadKey]);
   return (
     <div className="flex flex-col gap-4">
+      {!KASAUTI_IN_ADMIN ? (
+        <div className="bg-accent-soft-bg border border-accent-soft-border rounded-2xl p-4 text-sm text-text-secondary leading-relaxed">
+          Each subject has its own <b>{PRODUCTS.practice.name}</b> price. A student who buys {PRODUCTS.practice.name} for a subject gets every question of its bank, with unlimited practice.
+          The free sample lets anyone try the first few questions of every subtopic before buying.
+        </div>
+      ) : (
       <div className="bg-accent-soft-bg border border-accent-soft-border rounded-2xl p-4 text-sm text-text-secondary leading-relaxed">
         <b>{PRODUCTS.practice.name}</b> and <b>{PRODUCTS.tests.name}</b> are sold separately: each subject has its own price for each.
         A student who buys {PRODUCTS.practice.name} for a subject gets every question of its bank; {PRODUCTS.tests.name} unlocks every test of the subject, including tests added later.
@@ -871,6 +886,7 @@ export function ProductPricingTab() {
         Students who bought the old MCQ test series keep {PRODUCTS.tests.name} for the subjects they bought; they do not get {PRODUCTS.practice.name}.
         Tests marked free in “Create / Manage Tests” stay free whatever the price.
       </div>
+      )}
       {error && <p className="text-sm text-status-danger-text font-semibold">{error}</p>}
       {subjects === null && !error && <p className="text-sm text-text-tertiary">Loading…</p>}
       {subjects?.length === 0 && <p className="text-sm text-text-tertiary">No subjects with tests or a question bank yet.</p>}

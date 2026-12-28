@@ -107,7 +107,7 @@ function ApplyDialog({ group, report, onClose, onDone }) {
   );
 }
 
-function ReportGroup({ group, onChanged, onEditQuestion }) {
+function ReportGroup({ group, onChanged, onEditQuestion, canEditQuestion }) {
   const toast = useToast();
   const [applyFor, setApplyFor] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -205,7 +205,7 @@ function ReportGroup({ group, onChanged, onEditQuestion }) {
       </ul>
 
       <footer className="flex flex-wrap gap-2 pt-1 border-t border-border-default">
-        {!q.deleted && <ActionButton size="sm" tone="soft" icon="edit" onClick={() => onEditQuestion(q)}>Edit question</ActionButton>}
+        {!q.deleted && (!canEditQuestion || canEditQuestion(q)) && <ActionButton size="sm" tone="soft" icon="edit" onClick={() => onEditQuestion(q)}>Edit question</ActionButton>}
         {group.pendingCount > 1 && <ActionButton size="sm" tone="ghost" icon="x" disabled={busy} onClick={rejectAll}>Ignore all {group.pendingCount}</ActionButton>}
       </footer>
 
@@ -215,7 +215,7 @@ function ReportGroup({ group, onChanged, onEditQuestion }) {
 }
 
 // Admin console: every question students reported, grouped per question, resolved in one click.
-export default function AdminMcqReports({ onEditQuestion, onCountChange }) {
+export default function AdminMcqReports({ onEditQuestion, canEditQuestion, onCountChange }) {
   const [status, setStatus] = useState('pending');
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -267,7 +267,7 @@ export default function AdminMcqReports({ onEditQuestion, onCountChange }) {
         </EmptyState>
       ) : (
         <div className="flex flex-col gap-5">
-          {groups.map((g) => <ReportGroup key={String(g.question._id)} group={g} onChanged={reload} onEditQuestion={onEditQuestion} />)}
+          {groups.map((g) => <ReportGroup key={String(g.question._id)} group={g} onChanged={reload} onEditQuestion={onEditQuestion} canEditQuestion={canEditQuestion} />)}
         </div>
       )}
     </div>
