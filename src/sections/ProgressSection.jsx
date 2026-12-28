@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { gsap, prefersReducedMotion } from "../lib/gsapSetup";
 import LoadingSpinner from "../components/LoadingSpinner";
+import { PageIntro, NextStep, StepButton, ProgressRing, PROGRESS_OPEN_KEY } from "../components/today/TodayUI";
 
 const getFileEntries = (course) => {
   if (course.fileUrls && course.fileUrls.length > 0) {
@@ -42,7 +43,7 @@ const authHeaders = () => ({
   Authorization: `Bearer ${localStorage.getItem("token")}`,
 });
 
-export default function ProgressSection({ onRedirectToBuy }) {
+export default function ProgressSection({ onRedirectToBuy, newLayout = false }) {
   const [progressCourses, setProgressCourses] = useState([]);
   const [loadingCourses, setLoadingCourses] = useState(true);
   const [coursesError, setCoursesError] = useState("");
@@ -78,6 +79,17 @@ export default function ProgressSection({ onRedirectToBuy }) {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to load courses");
         setProgressCourses(data.courses || []);
+        // Opened from Today's "Tick what you read": go straight to that course and file
+        let want = null;
+        try {
+          want = JSON.parse(sessionStorage.getItem(PROGRESS_OPEN_KEY) || "null");
+          sessionStorage.removeItem(PROGRESS_OPEN_KEY);
+        } catch { /* storage blocked */ }
+        const wanted = want && (data.courses || []).find((c) => String(c._id) === String(want.courseId) && c.unlocked);
+        if (wanted) {
+          setActiveCourse(wanted);
+          setSelectedFileIndex(Number(want.fileIndex) || 0);
+        }
       } catch (err) {
         console.error(err);
         setCoursesError(err.message || "Failed to load courses.");
@@ -87,6 +99,25 @@ export default function ProgressSection({ onRedirectToBuy }) {
     };
     fetchProgressCourses();
   }, []);
+
+  // The new layout's "Your next step": the first unfinished unit, from /api/progress/summary
+  const [summary, setSummary] = useState(null);
+  useEffect(() => {
+    if (!newLayout) return;
+    fetch("/api/progress/summary", { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setSummary(Array.isArray(d?.courses) ? d.courses : []))
+      .catch(() => setSummary([]));
+  }, [newLayout]);
+  const nextUnit = (summary || [])
+    .flatMap((c) => c.files.filter((f) => f.next).map((f) => ({ course: c, file: f })))
+    .sort((a, b) => b.course.done / b.course.total - a.course.done / a.course.total)[0];
+  const openUnit = ({ course, file }) => {
+    const c = progressCourses.find((x) => String(x._id) === String(course._id));
+    if (!c) return;
+    setActiveCourse(c);
+    setSelectedFileIndex(file.fileIndex);
+  };
 
   // Auto-skip the file picker for single-PDF courses.
   useEffect(() => {
@@ -387,6 +418,26 @@ export default function ProgressSection({ onRedirectToBuy }) {
       {/* ===== Screen 2: course grid ===== */}
       {progressCourses.length > 0 && !activeCourse && (
         <div ref={screenContainerRef} className="flex flex-col gap-8 md:gap-12">
+          {newLayout ? (
+            <div className="flex flex-col gap-7">
+              <PageIntro
+                title="Syllabus tracker"
+                text="Tick each point once you have read it, so you always know what is left. Pick a course below, or carry on from where you are."
+              />
+              {summary === null ? <NextStep loading /> : nextUnit && (
+                <NextStep
+                  title={`Finish ${nextUnit.file.next.name}`}
+                  text={`${nextUnit.course.name}${nextUnit.course.files.length > 1 ? ` · ${nextUnit.file.name}` : ""}: ${nextUnit.file.next.left} of ${nextUnit.file.next.total} points left.`}
+                  primary={<StepButton onClick={() => openUnit(nextUnit)}>Tick what you read</StepButton>}
+                  aside={(() => {
+                    const pct = Math.round((100 * nextUnit.course.done) / nextUnit.course.total);
+                    return <ProgressRing value={nextUnit.course.done} max={nextUnit.course.total} big={`${pct}%`} small="of the course" label={`${pct}% of ${nextUnit.course.name} ticked`} />;
+                  })()}
+                />
+              )}
+              <h2 className="text-[13px] font-extrabold uppercase tracking-[0.08em] text-text-tertiary -mb-3">Your courses</h2>
+            </div>
+          ) : (
           <div className="border-b border-border-default pb-6 md:pb-10">
             <span className="text-[11px] font-sans font-bold uppercase tracking-widest text-brand block mb-2">
               Your Courses
@@ -399,6 +450,7 @@ export default function ProgressSection({ onRedirectToBuy }) {
               and related PYQs.
             </p>
           </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {progressCourses.map((course) => (
               <div

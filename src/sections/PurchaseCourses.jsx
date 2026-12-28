@@ -10,7 +10,9 @@ import CourseCategoryNav from "../components/courses/CourseCategoryNav";
 import ExamStageToggle from "../components/courses/ExamStageToggle";
 import { ownsCourse } from "../lib/courseOwnership";
 import McqSubjectsStore from "../components/courses/McqSubjectsStore";
-import { KASAUTI_LIVE, useAbhyasLive } from "../lib/features";
+import { PageIntro } from "../components/today/TodayUI";
+import { PRODUCTS } from "../lib/mcqProducts";
+import { KASAUTI_LIVE, useAbhyasLive, newStudentLayout } from "../lib/features";
 import {
   CAC_FEATURES,
   PRELIMS_FEATURES,
@@ -312,7 +314,14 @@ export default function PurchaseCourses({ user, setActiveTab }) {
 
   return (
     <div className="w-full max-w-6xl mx-auto px-4 md:px-6 py-6 md:py-14">
-      {/* Header */}
+      {newStudentLayout(user) ? (
+        <div className="mb-8">
+          <PageIntro
+            title="Buy & Plans"
+            text={`Pick what you need. Each one is a one-time payment, and it opens as soon as your payment is verified.${abhyasLive || user?.isAdmin ? ` ${PRODUCTS.practice.name} subjects are under Prelims.` : ""}`}
+          />
+        </div>
+      ) : (
       <div className="mb-8 md:mb-12 border-b border-border-default pb-4 md:pb-6">
         <h1 className="text-xl md:text-4xl font-display font-semibold text-text-primary tracking-tight">
           Purchase Courses
@@ -323,6 +332,7 @@ export default function PurchaseCourses({ user, setActiveTab }) {
           your payment is verified.
         </p>
       </div>
+      )}
 
       {!loading && !error && (
         <ExamStageToggle value={examStageView} onChange={setExamStageView} />

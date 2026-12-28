@@ -6,6 +6,8 @@ import { ActionButton, Chip, EmptyState, ErrorBanner, MasteryBar, MasteryLegend 
 import { useToast } from '../components/Toast';
 import { mcq, errorMessage, formatDate } from '../lib/mcqApi';
 import { PRODUCTS } from '../lib/mcqProducts';
+import { newStudentLayout } from '../lib/features';
+import { PageIntro, NextStep, StepButton, SectionLabel } from '../components/today/TodayUI';
 
 // Abhyas home: how the student is doing (daily goal, streak, accuracy, mastery, what is due), what to do
 // next, and every subject's question bank with its progress.
@@ -205,6 +207,7 @@ export default function AbhyasHome({ user, onOpenSubject, onStarted, onResume, o
 
   const t = summary?.totals;
   const active = (t?.questionsSeen || 0) > 0;
+  const newLayout = newStudentLayout(user);
   const mostDue = [...(subjects || [])].sort((a, b) => b.progress.due - a.progress.due)[0];
 
   const nextCards = (summary?.next || []).map((n) => {
@@ -218,6 +221,17 @@ export default function AbhyasHome({ user, onOpenSubject, onStarted, onResume, o
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-8 md:py-10 flex flex-col gap-8">
+      {newLayout ? (
+        <PageIntro
+          title={P.name}
+          text="Practise past questions topic by topic. See why each answer is right; wrong answers come back for revision."
+          actions={<>
+            <ActionButton icon="notepad" onClick={onOpenNotes}>My notes{t?.notes ? ` (${t.notes})` : ''}</ActionButton>
+            <ActionButton icon="bookmark" onClick={onOpenFlagged}>Bookmarks{t?.bookmarked ? ` (${t.bookmarked})` : ''}</ActionButton>
+            <ActionButton icon="history" onClick={onOpenHistory}>History</ActionButton>
+          </>}
+        />
+      ) : <>
       <ProductSwitch current="practice" onSwitch={onSwitchProduct} isAdmin={user?.isAdmin} />
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-border-default pb-6">
         <div>
@@ -231,8 +245,24 @@ export default function AbhyasHome({ user, onOpenSubject, onStarted, onResume, o
           <ActionButton icon="history" onClick={onOpenHistory}>History</ActionButton>
         </div>
       </header>
+      </>}
 
       {error && <ErrorBanner onRetry={() => { setError(''); setReload((k) => k + 1); }}>{error}</ErrorBanner>}
+
+      {newLayout && summary && (nextCards[0] ? (
+        <NextStep
+          title={nextCards[0].title}
+          text={nextCards[0].text}
+          primary={<StepButton onClick={nextCards[0].onClick} disabled={!!busy}>{busy === nextCards[0].key ? 'Starting…' : nextCards[0].action}</StepButton>}
+        />
+      ) : (
+        <NextStep
+          title="Choose a subject to start"
+          text={`Open a subject below and pick a topic. ${subjects?.some((s) => !s.isOwned) ? 'The first questions of every subtopic are free. ' : ''}The topics asked most often in UPSC are marked.`}
+          primary={<StepButton onClick={() => document.getElementById('abhyas-subjects')?.scrollIntoView({ behavior: 'smooth' })}>See the subjects</StepButton>}
+        />
+      ))}
+
 
       {remindNow && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent-soft-border bg-accent-soft-bg px-4 py-3">
@@ -266,11 +296,13 @@ export default function AbhyasHome({ user, onOpenSubject, onStarted, onResume, o
         </section>
       )}
 
-      {nextCards.length > 0 && (
+      {(newLayout ? nextCards.slice(1) : nextCards).length > 0 && (
         <section aria-label="Next for you">
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-text-tertiary mb-3">Next for you</h2>
+          {newLayout
+            ? <SectionLabel>Also waiting for you</SectionLabel>
+            : <h2 className="text-xs font-extrabold uppercase tracking-wider text-text-tertiary mb-3">Next for you</h2>}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {nextCards.map((c) => (
+            {(newLayout ? nextCards.slice(1) : nextCards).map((c) => (
               <button key={c.key} type="button" disabled={!!busy} onClick={c.onClick} className="group text-left flex items-center gap-3 bg-surface border border-border-default hover:border-brand rounded-2xl p-4 transition-all cursor-pointer disabled:opacity-60">
                 <span className="w-10 h-10 rounded-xl bg-accent-soft-bg text-brand flex items-center justify-center shrink-0"><Icon name={c.icon} className="w-5 h-5" /></span>
                 <span className="min-w-0 flex-1">
@@ -303,7 +335,7 @@ export default function AbhyasHome({ user, onOpenSubject, onStarted, onResume, o
         </section>
       )}
 
-      <section aria-label="Subjects">
+      <section aria-label="Subjects" id="abhyas-subjects" className="scroll-mt-24">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-text-tertiary">Subjects</h2>
           <MasteryLegend />

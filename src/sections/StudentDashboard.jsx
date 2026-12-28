@@ -4,6 +4,8 @@ import { useState, useEffect, useRef } from "react";
 import LoadingSpinner from "../components/LoadingSpinner";
 import DownloadProgressBar from "../components/DownloadProgressBar";
 import { ownsCourse } from "../lib/courseOwnership";
+import { newStudentLayout } from "../lib/features";
+import { PageIntro } from "../components/today/TodayUI";
 import { detectInAppBrowser, externalBrowserLink } from "../lib/inAppBrowser";
 import { initializeApp, getApps, getApp } from "firebase/app";
 import {
@@ -1032,6 +1034,14 @@ export default function StudentDashboard({ user, onUserUpdate }) {
         aria-hidden="true"
         className="pointer-events-none select-none absolute inset-0 w-full h-full object-contain opacity-[0.04] z-0"
       />
+      {newStudentLayout(user) ? (
+        <div className="relative z-10 mb-8">
+          <PageIntro
+            title="My courses"
+            text="Your PDF notes. Open a course below to see its files and download the one you need."
+          />
+        </div>
+      ) : <>
       {/* Dashboard Header */}
       <div className="mb-6 md:mb-10 border-b border-border-default pb-4 md:pb-6">
         <h1 className="text-xl md:text-4xl font-display font-semibold text-text-primary tracking-tight flex flex-wrap items-center gap-x-1.5 md:gap-x-2 gap-y-0.5 md:gap-y-1">
@@ -1117,6 +1127,8 @@ export default function StudentDashboard({ user, onUserUpdate }) {
           </div>
         </div>
       </div>
+
+      </>}
 
       {/* Main Content Area */}
       {loading ? (

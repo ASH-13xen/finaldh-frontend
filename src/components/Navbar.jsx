@@ -68,11 +68,12 @@ const getNavLinks = (user, pendingReports = 0, pendingDafs = 0) => {
   const abhyasSoon = !abhyasLive() && !user.isAdmin;
   const kasautiSoon = !KASAUTI_LIVE && !user.isAdmin;
   const links = [
-    { key: 'home', group: 'Start', target: 'home', match: (t) => t === 'home', icon: 'home', text: 'Home', sub: 'Everything in one place' },
-    { key: 'student', group: 'Study', target: 'student', match: (t) => t === 'student', icon: 'book', text: 'My PDF Courses', short: 'Courses', sub: 'Notes, downloads, syllabus' },
-    { key: 'progress', group: 'Study', target: 'progress', match: (t) => t === 'progress', icon: 'activity', text: 'Progress Tracker', short: 'Progress', sub: 'Mark topics done' },
-    { key: 'abhyas', group: 'Practise & test', target: PRODUCTS.practice.tab, match: (t) => t === PRODUCTS.practice.tab, icon: PRODUCTS.practice.icon, text: PRODUCTS.practice.name, sub: PRODUCTS.practice.tagline, badge: abhyasSoon ? soonChip : null },
-    { key: 'mcq', group: 'Practise & test', target: PRODUCTS.tests.tab, match: (t) => t?.startsWith('mcq_') && t !== PRODUCTS.practice.tab, icon: PRODUCTS.tests.icon, text: PRODUCTS.tests.name, sub: PRODUCTS.tests.tagline, badge: kasautiSoon ? soonChip : null }
+    // Canvas idea 1: "Today" on its own at the top, then one heading per kind of work
+    { key: 'home', group: '', target: 'home', match: (t) => t === 'home', icon: 'calendar', text: 'Today', sub: 'What to do next' },
+    { key: 'student', group: 'Study', target: 'student', match: (t) => t === 'student', icon: 'book', text: 'My courses', short: 'Courses', sub: 'PDF notes to download' },
+    { key: 'progress', group: 'Study', target: 'progress', match: (t) => t === 'progress', icon: 'activity', text: 'Syllabus tracker', short: 'Tracker', sub: 'Tick off what you read' },
+    { key: 'abhyas', group: 'Practise', target: PRODUCTS.practice.tab, match: (t) => t === PRODUCTS.practice.tab, icon: PRODUCTS.practice.icon, text: PRODUCTS.practice.name, sub: 'Topic-wise questions', badge: abhyasSoon ? soonChip : null },
+    { key: 'mcq', group: 'Practise', target: PRODUCTS.tests.tab, match: (t) => t?.startsWith('mcq_') && t !== PRODUCTS.practice.tab, icon: PRODUCTS.tests.icon, text: PRODUCTS.tests.name, sub: kasautiSoon ? 'Full tests · coming soon' : 'Full tests' }
   ];
 
   // Mock Interview: admins only until INTERVIEW_SECTION_LIVE.
@@ -84,7 +85,7 @@ const getNavLinks = (user, pendingReports = 0, pendingDafs = 0) => {
       match: (t) => t?.startsWith('interview_'),
       icon: 'mic',
       text: 'Abhivyakti',
-      sub: 'Interview prep · opens in a new tab',
+      sub: 'Interview prep · new tab',
       badge: (
         <>
           <svg viewBox="0 0 24 24" aria-label="opens in a new window" className="inline-block ml-1 w-3 h-3 -mt-0.5 opacity-70" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
@@ -97,7 +98,7 @@ const getNavLinks = (user, pendingReports = 0, pendingDafs = 0) => {
   }
 
   if (!user.isAdmin) {
-    links.push({ key: 'purchase', group: 'Account', target: 'purchase_courses', match: (t) => t === 'purchase_courses', icon: 'award', text: 'Buy & Plans', short: 'Buy', sub: KASAUTI_LIVE ? 'PDF courses, Abhyas, Kasauti' : 'PDF courses, Abhyas' });
+    links.push({ key: 'purchase', group: 'Account', target: 'purchase_courses', match: (t) => t === 'purchase_courses', icon: 'award', text: 'Buy & Plans', short: 'Buy', sub: KASAUTI_LIVE ? 'Courses, subjects, tests' : 'Courses and subjects' });
   }
   for (const l of links) l.label = <>{l.text}{l.badge}</>;
 
@@ -352,7 +353,7 @@ export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
       ? [['Student side', studentLinks], ['Admin', links.filter((l) => l.admin)]]
       : groupsOf(studentLinks);
   // Phones: the five places students use most, always one tap away at the bottom of the screen
-  const tabBar = user && !user.isAdmin && !focus && newLayout ? ['home', 'student', 'abhyas', 'mcq', 'interview'].map((k) => links.find((l) => l.key === k)).filter(Boolean) : [];
+  const tabBar = user && !user.isAdmin && !focus && newLayout ? ['home', 'student', 'abhyas', 'interview', 'purchase'].map((k) => links.find((l) => l.key === k)).filter(Boolean) : [];
 
   return (
     <>
@@ -502,7 +503,7 @@ export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
           {user?.isAdmin && <AdminAiAlert alert={aiAlert} onOpen={() => setActiveTab('admin_daf')} />}
           {sideGroups.map(([title, items]) => (
             <div key={title}>
-              <p className="px-3 mb-1.5 text-[10px] font-sans font-extrabold uppercase tracking-wider text-text-tertiary">{title}</p>
+              {title && <p className="px-3 mb-1.5 text-[10px] font-sans font-extrabold uppercase tracking-wider text-text-tertiary">{title}</p>}
               <div className="flex flex-col gap-0.5">
                 {items.map((link) => {
                   const active = link.key === activeKey;
@@ -519,6 +520,11 @@ export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
               </div>
             </div>
           ))}
+          {!user?.isAdmin && (
+            <p className="px-3 pt-1 text-[13px] leading-snug text-text-secondary">
+              Stuck? Message <a href="https://t.me/tdhadmin" target="_blank" rel="noopener noreferrer" className="font-bold text-text-primary hover:text-brand">@TDHadmin</a> on Telegram.
+            </p>
+          )}
         </div>
       </aside>
     )}

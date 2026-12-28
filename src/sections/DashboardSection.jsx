@@ -24,7 +24,7 @@ const AdminProgressBuilder = lazyPage(() => import('./AdminProgressBuilder'));
 const ProgressSection = lazyPage(() => import('./ProgressSection'));
 const AdminMcqData = lazyPage(() => import('./AdminMcqData'));
 const McqFlow = lazyPage(() => import('./McqFlow'));
-const StudentHome = lazyPage(() => import('./StudentHome'));
+const TodayPage = lazyPage(() => import('./TodayPage'));
 const AdminView = lazyPage(() => import('./AdminView'));
 const AdminContactUsers = lazyPage(() => import('./AdminContactUsers'));
 const PrepFlow = lazyPage(() => import('../prep/PrepFlow'));
@@ -111,7 +111,7 @@ export default function DashboardSection({ user, onLogout, activeTab, setActiveT
       <Suspense fallback={<PageLoading />}>
         {activeTab === 'home' && (
           newLayout
-            ? <StudentHome user={user} setActiveTab={setActiveTab} />
+            ? <TodayPage user={user} setActiveTab={setActiveTab} />
             : <StudentDashboard user={user} setActiveTab={setActiveTab} onUserUpdate={onUserUpdate} />
         )}
 
@@ -169,7 +169,7 @@ export default function DashboardSection({ user, onLogout, activeTab, setActiveT
         )}
 
         {activeTab === 'progress' && (
-          <ProgressSection onRedirectToBuy={() => setActiveTab('buy_pdfs')} />
+          <ProgressSection newLayout={newLayout} onRedirectToBuy={() => setActiveTab('buy_pdfs')} />
         )}
 
         {activeTab === 'admin_progress_data' && (
