@@ -4,11 +4,14 @@ import Icon from '../components/mcq/Icon';
 import { ActionButton, Chip, Modal, ModeBadge, ProgressBar, ToolButton } from '../components/mcq/ui';
 import ReportModal from '../components/mcq/ReportModal';
 import { HelpModal } from '../components/mcq/HelpAndTour';
+import { hasSeenSessionHelp, markSessionHelpSeen } from '../lib/mcqTour';
 import { useToast } from '../components/Toast';
 import { mcq, errorMessage, formatClock } from '../lib/mcqApi';
 import QuestionBody, { ExplanationPanel, CommunityBars } from '../components/mcq/QuestionBody';
 import { AbhyasHelpers } from '../components/mcq/AbhyasTools';
 import { setFocusMode } from '../lib/focusMode';
+import { HistoryChip, SessionChip, SessionOption, Verdict, QuietButton, SessionHelp } from '../components/mcq/AbhyasSession';
+import { FORMAT_LABELS } from '../lib/questionFormat';
 
 const CONFIDENCE_OPTIONS = [
   { tag: 'sure', label: '100% sure', hint: 'You are certain' },
@@ -171,6 +174,7 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted, onStartS
   const [exitOpen, setExitOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [sessionHelpSeen, setSessionHelpSeen] = useState(hasSeenSessionHelp);
   const [checking, setChecking] = useState(false);
   const [notes, setNotes] = useState({}); // Abhyas: the student's note per question id
 
@@ -430,12 +434,15 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted, onStartS
     setFlagged((prev) => { const n = new Set(prev); if (was) n.delete(order); else n.add(order); return n; });
     try {
       await mcq(`/flags/${q._id}`, { method: was ? 'DELETE' : 'PUT', body: was ? undefined : {} });
-      toast.success(was ? 'Removed from your Flagged list.' : 'Saved to your Flagged list — find it under “Flagged” on the MCQ home page.', 2500);
+      const abhyasWords = attempt?.mode === 'practice' && attempt?.source !== 'test';
+      toast.success(was
+        ? (abhyasWords ? 'Bookmark removed.' : 'Removed from your Flagged list.')
+        : (abhyasWords ? 'Bookmarked. Find it under Bookmarks on the Abhyas page.' : 'Saved to your Flagged list — find it under “Flagged” on the MCQ home page.'), 2500);
     } catch (err) {
       setFlagged((prev) => { const n = new Set(prev); if (was) n.add(order); else n.delete(order); return n; });
       toast.error(errorMessage(err));
     }
-  }, [questions, flagged, toast]);
+  }, [questions, flagged, toast, attempt]);
 
   // Practice: reveal the key + explanation for the current question and lock it.
   const checkAnswer = useCallback(async () => {
@@ -498,7 +505,9 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted, onStartS
   useEffect(() => {
     actionsRef.current = { pickOption, toggleStrike, goTo, saveAndNext, checkAnswer, toggleMarked, toggleFlag, openReport: () => setReportOpen(true) };
   });
-  const modalOpen = submitOpen || reportOpen || helpOpen || exitOpen || paletteOpen;
+  // First Abhyas session ever: the help card opens by itself, once.
+  const firstHelp = phase === 'ready' && practice && !sessionHelpSeen;
+  const modalOpen = submitOpen || reportOpen || helpOpen || exitOpen || paletteOpen || firstHelp;
   useEffect(() => {
     if (phase !== 'ready') return undefined;
     const onKey = (e) => {
@@ -536,7 +545,7 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted, onStartS
   if (phase === 'loading') {
     return (
       <div className="flex items-center justify-center min-h-[calc(100vh-73px)] bg-page">
-        <LoadingSpinner text="Loading your test..." />
+        <LoadingSpinner text="Loading your questions..." />
       </div>
     );
   }
@@ -544,7 +553,7 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted, onStartS
     return (
       <div className="flex flex-col items-center justify-center gap-4 min-h-[calc(100vh-73px)] bg-page px-4">
         <div className="p-6 bg-status-danger-bg border border-status-danger-text/30 rounded-2xl text-status-danger-text text-base font-semibold max-w-md text-center">{loadError}</div>
-        <ActionButton tone="secondary" icon="arrowLeft" onClick={onExit}>Back to tests</ActionButton>
+        <ActionButton tone="secondary" icon="arrowLeft" onClick={onExit}>Go back</ActionButton>
       </div>
     );
   }
@@ -570,6 +579,270 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted, onStartS
   const isFlagged = flagged.has(current);
   const bankSession = attempt.source === 'bank' || attempt.source === 'mastery';
   const note = q ? notes[String(q._id)] : null;
+
+  // ---------- practice sessions (Abhyas): one big question card, one main button ----------
+  if (practice) {
+    const isDone = (mm) => !!(mm?.revealed || mm?.selectedOption);
+    const doneCount = questions.filter((x) => isDone(meta[x.order])).length;
+    const notDone = questions.filter((x) => !isDone(meta[x.order])).map((x) => x.order);
+    const kind = { bank: 'Abhyas', mastery: 'Abhyas', flagged: 'Bookmarks', mistakes: 'Mistakes' }[attempt.source] || 'Practice';
+    const crumbs = [kind, attempt.subject && attempt.subject !== 'Mixed' ? attempt.subject : null, q?.topic].filter(Boolean).join(' · ');
+    const reported = q ? reportedSet.has(q._id) : false;
+    const finishSession = () => (notDone.length ? setSubmitOpen(true) : doSubmit(false));
+    // The main button: Pick an answer (disabled) -> Check answer -> Next question / Finish session
+    let primaryLabel = 'Next question';
+    let primaryIcon = 'chevronRight';
+    let primaryDisabled = false;
+    if (!revealed && !m.selectedOption) { primaryLabel = 'Pick an answer'; primaryIcon = ''; primaryDisabled = true; }
+    else if (!revealed) { primaryLabel = checking ? 'Checking…' : 'Check answer'; primaryIcon = 'check'; primaryDisabled = checking; }
+    else if (isLast) { primaryLabel = submitting ? 'Finishing…' : 'Finish session'; primaryIcon = 'check'; primaryDisabled = submitting; }
+    const onPrimary = () => {
+      if (!revealed) checkAnswer();
+      else if (isLast) finishSession();
+      else goTo(current + 1);
+    };
+
+    return (
+      <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-6 pb-16 flex flex-col gap-5">
+        <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-x-4 gap-y-1">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-text-secondary truncate">{crumbs}</p>
+            <h1 className="mt-1 text-[22px] sm:text-[26px] md:text-[34px] leading-tight font-display font-bold text-text-primary break-words">{attempt.title}</h1>
+          </div>
+          <div className="flex items-center gap-1 -ml-2.5 sm:ml-0 shrink-0">
+            <QuietButton icon="logout" onClick={() => setExitOpen(true)} title="Leave now and pick up later">Stop and save</QuietButton>
+            <QuietButton icon="send" onClick={() => setSubmitOpen(true)} title="End the session and see how it went">Finish</QuietButton>
+          </div>
+        </header>
+
+        {/* Progress, sticky under the top bar */}
+        <div className="sticky top-16 md:top-[72px] z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 py-2.5 bg-page/95 backdrop-blur border-b border-border-subtle flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-2">
+          <div className="flex-1 min-w-[56px] sm:min-w-[140px] h-2.5 rounded-full bg-sunken overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={doneCount} aria-label={`${doneCount} of ${total} done`}>
+            <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${total ? (doneCount / total) * 100 : 0}%` }} />
+          </div>
+          <span className="text-sm font-bold text-text-secondary whitespace-nowrap"><span className="hidden sm:inline">Question </span>{current} of {total}</span>
+          <div className="flex items-center gap-1.5 ml-auto">
+            <span className={`text-xs font-semibold whitespace-nowrap ${saveState === 'error' ? 'text-status-danger-text' : 'text-text-tertiary'}`} aria-live="polite">
+              {saveState === 'saving' && 'Saving…'}
+              {saveState === 'saved' && <span className="hidden sm:inline-flex items-center gap-1"><Icon name="check" className="w-3.5 h-3.5 text-brand" /> Saved</span>}
+              {saveState === 'error' && (
+                <span className="inline-flex items-center gap-1">
+                  <Icon name="alert" className="w-3.5 h-3.5" /> Not saved
+                  <button type="button" onClick={retrySaves} className="underline font-bold cursor-pointer">Retry</button>
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={toggleTimer}
+              aria-pressed={timerOn}
+              title={timerOn ? 'Hide the timer' : 'Show the timer'}
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg text-sm font-bold cursor-pointer border transition-colors ${timerOn ? 'bg-surface border-border-default text-text-primary' : 'bg-transparent border-dashed border-border-default text-text-tertiary'}`}
+            >
+              <Icon name={timerOn ? 'timer' : 'eyeOff'} className="w-4 h-4" />
+              {timerOn ? <span className="font-mono tabular-nums">{formatClock(elapsedTotal)}</span> : <span className="hidden sm:inline">Timer off</span>}
+            </button>
+            <button type="button" onClick={() => setPaletteOpen(true)} className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-surface border border-border-default text-sm font-bold text-text-secondary hover:text-text-primary cursor-pointer" aria-label="All questions in this session">
+              <Icon name="grid" className="w-4 h-4" /> <span className="hidden sm:inline">All questions</span>
+            </button>
+            <button type="button" onClick={() => setHelpOpen(true)} className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-sunken cursor-pointer" aria-label="How this works and keyboard shortcuts" title="How this works">
+              <Icon name="help" className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        <article className="bg-surface border border-border-default rounded-[20px] p-5 md:p-7 flex flex-col gap-5" aria-label={`Question ${current}`}>
+          {q ? (
+            <>
+              {((q.history && !revealed) || q.sourceLabel || (q.format && q.format !== 'direct' && FORMAT_LABELS[q.format]) || marked || (timerOn && elapsedQuestion > 0) || q.subtopic) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {q.sourceLabel && <SessionChip className={/^Expected/i.test(q.sourceLabel) ? 'bg-status-warning-bg border-status-warning-text/40 text-status-warning-text' : 'bg-sunken border-border-default text-text-primary'}>{q.sourceLabel}</SessionChip>}
+                  {q.history && !revealed && <HistoryChip history={q.history} />}
+                  {q.format && q.format !== 'direct' && FORMAT_LABELS[q.format] && <SessionChip>{FORMAT_LABELS[q.format]}</SessionChip>}
+                  {q.subtopic && <SessionChip icon="layers">{q.subtopic}</SessionChip>}
+                  {marked && <SessionChip icon="flag" className="bg-status-info-bg border-status-info-text/30 text-status-info-text">Marked</SessionChip>}
+                  {timerOn && elapsedQuestion > 0 && !revealed && <SessionChip icon="timer">{formatClock(elapsedQuestion)}</SessionChip>}
+                </div>
+              )}
+
+              <QuestionBody q={q} display />
+
+              <div className="flex flex-col gap-2.5" role="radiogroup" aria-label="Answer options">
+                {q.options.map((opt) => (
+                  <SessionOption
+                    key={opt.label}
+                    option={opt}
+                    selected={m.selectedOption === opt.label}
+                    revealed={revealed}
+                    isCorrectOption={revealed && m.correctOption === opt.label}
+                    isWrongPick={revealed && m.selectedOption === opt.label && m.correctOption !== opt.label}
+                    disabled={revealed}
+                    struck={(m.eliminated || []).includes(opt.label)}
+                    onPick={() => pickOption(opt.label)}
+                    onStrike={() => toggleStrike(opt.label)}
+                  />
+                ))}
+              </div>
+
+              {!revealed && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-text-tertiary mr-1">How sure are you? <span className="font-normal">(optional)</span></span>
+                  {CONFIDENCE_OPTIONS.map(({ tag, label, hint }) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      title={hint}
+                      aria-pressed={m.confidenceTag === tag}
+                      onClick={() => setConfidence(tag)}
+                      className={`px-3 py-1.5 rounded-full text-[13px] font-bold cursor-pointer transition-colors border ${m.confidenceTag === tag ? 'border-brand bg-brand text-text-on-accent' : 'border-border-default bg-surface text-text-secondary hover:border-text-tertiary'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {!revealed && bankSession && note && (
+                <p className="text-sm text-text-tertiary flex items-center gap-1.5"><Icon name="notepad" className="w-4 h-4 text-brand" /> You wrote a note on this question. It shows once you check your answer.</p>
+              )}
+
+              {revealed && (
+                <div className="flex flex-col gap-3" aria-live="polite">
+                  <Verdict isCorrect={m.isCorrect} correctOption={m.correctOption} revision={bankSession} skippedNote="You did not answer, so it counts as a mistake and comes back tomorrow." />
+                  <ExplanationPanel explanation={m.explanation} verified={m.verified} alsoAsked={m.alsoAsked} examSource={m.examSource} />
+                  <CommunityBars community={m.community} options={q.options} correctOption={m.correctOption} selectedOption={m.selectedOption} />
+                  {bankSession && (
+                    <AbhyasHelpers
+                      questionId={q._id}
+                      subject={attempt.subject}
+                      note={note}
+                      simpler={m.simpler}
+                      onNote={(t) => setNotes((n) => ({ ...n, [String(q._id)]: t }))}
+                      onSimpler={(t) => updateMeta(current, { simpler: t })}
+                      onStart={onStartSession ? async (newId) => { await Promise.race([chainRef.current, new Promise((r) => setTimeout(r, 3000))]); onStartSession(newId); } : undefined}
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* The main row: one big button that changes with the step. It sticks to the bottom of the screen,
+                  so Next question stays in reach under a long explanation. */}
+              <div className="sticky bottom-0 z-20 -mx-5 md:-mx-7 px-4 md:px-7 py-2.5 md:py-3 bg-surface/95 backdrop-blur border-t border-border-subtle flex items-center gap-2 md:gap-3">
+                <button
+                  type="button"
+                  onClick={onPrimary}
+                  disabled={primaryDisabled}
+                  className="flex-1 md:flex-none inline-flex items-center justify-center gap-2 min-h-12 px-4 md:px-7 rounded-xl text-base font-extrabold whitespace-nowrap transition-colors cursor-pointer bg-brand hover:bg-brand-hover text-text-on-accent shadow-sm disabled:bg-sunken disabled:text-text-tertiary disabled:shadow-none disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                >
+                  {primaryLabel}
+                  {primaryIcon && <Icon name={primaryIcon} className="w-4 h-4" strokeWidth={primaryIcon === 'check' ? 3 : 2} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleFlag}
+                  aria-pressed={isFlagged}
+                  title="Keep this question in your Bookmarks (F)"
+                  aria-label={isFlagged ? 'Bookmarked' : 'Bookmark'}
+                  className={`shrink-0 inline-flex items-center justify-center gap-2 min-h-12 min-w-12 px-3 md:px-5 rounded-xl border text-[15px] font-bold cursor-pointer transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${isFlagged ? 'bg-accent-soft-bg border-accent-soft-border text-brand' : 'bg-surface border-border-default text-text-primary hover:bg-surface-raised'}`}
+                >
+                  <Icon name="bookmark" filled={isFlagged} className="w-4 h-4" />
+                  <span className="hidden md:inline">{isFlagged ? 'Bookmarked' : 'Bookmark'}</span>
+                </button>
+                {!revealed && (
+                  <button type="button" onClick={saveAndNext} className="shrink-0 inline-flex items-center min-h-12 px-2.5 md:px-3 rounded-xl text-[15px] font-bold whitespace-nowrap text-brand hover:bg-accent-soft-bg cursor-pointer" title="Move on without answering. It stays new and comes back in a later session.">
+                    Skip<span className="hidden md:inline"> for now</span>
+                  </button>
+                )}
+              </div>
+              {!revealed && <p className="-mt-3 text-[13px] text-text-tertiary">Not sure? Skip it. A skipped question stays new and comes back in a later session.</p>}
+
+              <div className="flex flex-wrap items-center gap-1 -mt-2">
+                <QuietButton icon="chevronLeft" onClick={() => goTo(current - 1)} disabled={current <= 1}>Previous</QuietButton>
+                {!revealed && m.selectedOption && <QuietButton icon="undo" onClick={clearResponse} title="Remove your answer">Clear answer</QuietButton>}
+                {!revealed && <QuietButton icon="eye" onClick={checkAnswer} disabled={checking} title="See the answer without answering. It counts as a mistake and comes back tomorrow.">Show the answer</QuietButton>}
+                <QuietButton icon="flag" onClick={toggleMarked} active={marked} title="A reminder to look at it again before you finish (M)">{marked ? 'Marked' : 'Mark'}</QuietButton>
+                <QuietButton icon="alert" onClick={() => setReportOpen(true)} active={reported} title="Tell us if this question or its answer is wrong (R)">{reported ? 'Reported' : 'Report a problem'}</QuietButton>
+              </div>
+            </>
+          ) : (
+            <p className="text-base text-text-tertiary">Question not found.</p>
+          )}
+        </article>
+
+        {/* All questions */}
+        {paletteOpen && (
+          <div className="fixed inset-0 z-[110] flex items-end md:items-center justify-center bg-page/70 backdrop-blur-sm" onClick={() => setPaletteOpen(false)}>
+            <div role="dialog" aria-modal="true" aria-label="All questions" className="bg-surface border border-border-default rounded-t-2xl md:rounded-2xl w-full md:max-w-lg p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-extrabold text-text-primary">All questions <span className="text-sm font-semibold text-text-tertiary">· {doneCount} of {total} done</span></h3>
+                <button type="button" onClick={() => setPaletteOpen(false)} className="p-1.5 text-text-tertiary hover:text-text-primary cursor-pointer" aria-label="Close"><Icon name="x" className="w-5 h-5" /></button>
+              </div>
+              <Palette questions={questions} meta={meta} flaggedSet={flagged} current={current} filter={paletteFilter} setFilter={setPaletteFilter} practice onGo={goTo} />
+              <div className="flex flex-wrap gap-2 pt-1">
+                <ActionButton tone="secondary" icon="logout" onClick={() => { setPaletteOpen(false); setExitOpen(true); }}>Stop and save</ActionButton>
+                <ActionButton tone="primary" icon="send" onClick={() => { setPaletteOpen(false); setSubmitOpen(true); }}>Finish session</ActionButton>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {submitOpen && (
+          <Modal
+            title="Finish this session?"
+            onClose={() => !submitting && setSubmitOpen(false)}
+            footer={
+              <>
+                <ActionButton tone="secondary" onClick={() => setSubmitOpen(false)} disabled={submitting}>Keep practising</ActionButton>
+                <ActionButton tone="primary" icon="send" onClick={() => doSubmit(false)} disabled={submitting}>{submitting ? 'Finishing…' : 'Finish now'}</ActionButton>
+              </>
+            }
+          >
+            <p className="text-base text-text-secondary"><b className="text-text-primary">{doneCount} of {total}</b> done.</p>
+            {notDone.length > 0 ? (
+              <div className="mt-3">
+                <p className="text-sm text-text-secondary mb-2">{notDone.length} not answered yet. Tap a number to go there:</p>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  {notDone.map((o) => (
+                    <button key={o} type="button" onClick={() => { setSubmitOpen(false); goTo(o); }} className="min-w-9 h-9 px-2 rounded-lg bg-sunken border border-border-default text-text-primary text-sm font-bold cursor-pointer hover:border-text-tertiary">{o}</button>
+                  ))}
+                </div>
+                <p className="text-sm text-text-tertiary mt-3">Questions you leave unanswered stay new and come back in a later session.</p>
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-status-success-text font-semibold flex items-center gap-2"><Icon name="check" className="w-4 h-4" /> You answered every question.</p>
+            )}
+            <p className="text-sm text-text-tertiary mt-3 mb-2">Next you see how the session went, and every answer with its explanation.</p>
+            {submitError && <p className="text-sm font-semibold text-status-danger-text mb-2" role="alert">{submitError}</p>}
+          </Modal>
+        )}
+
+        {exitOpen && (
+          <Modal
+            title="Stop for now?"
+            onClose={() => setExitOpen(false)}
+            footer={
+              <>
+                <ActionButton tone="secondary" onClick={() => setExitOpen(false)}>Keep practising</ActionButton>
+                <ActionButton tone="primary" icon="logout" onClick={saveAndExit}>Stop and save</ActionButton>
+              </>
+            }
+          >
+            <p className="text-base text-text-secondary leading-relaxed pb-3">Your answers are saved. Pick up from question {current} any time: it waits for you on the Abhyas page and on Today.</p>
+          </Modal>
+        )}
+
+        {reportOpen && q && (
+          <ReportModal
+            question={{ _id: q._id, order: current, questionText: q.questionText }}
+            attemptId={attemptId}
+            onClose={() => setReportOpen(false)}
+            onSubmitted={() => setReportedSet((prev) => new Set(prev).add(q._id))}
+          />
+        )}
+        {(helpOpen || firstHelp) && <SessionHelp first={firstHelp && !helpOpen} onClose={() => { setHelpOpen(false); markSessionHelpSeen(); setSessionHelpSeen(true); }} />}
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 flex flex-col gap-4">

@@ -22,7 +22,7 @@ function StemImages({ images, onOpen }) {
   );
 }
 
-function Block({ block, images, onOpen, size, lead }) {
+function Block({ block, images, onOpen, size, lead, display }) {
   const text = size === 'sm' ? 'text-sm' : 'text-base md:text-[17px]';
   switch (block.kind) {
     case 'label':
@@ -101,6 +101,7 @@ function Block({ block, images, onOpen, size, lead }) {
         return <p className={`${size === 'sm' ? 'text-xs' : 'text-sm'} font-semibold text-text-tertiary`}>{block.text}</p>;
       }
       // the opening line is the question; later lines ("Which of the statements given above…") a step smaller
+      if (lead && display) return <p className="font-display text-[21px] md:text-2xl font-semibold text-text-primary leading-snug">{block.text}</p>;
       return <p className={`${size === 'sm' ? 'text-sm' : lead ? 'text-lg md:text-xl' : 'text-base md:text-lg'} font-semibold text-text-primary leading-relaxed`}>{block.text}</p>;
   }
 }
@@ -123,14 +124,15 @@ export function QuestionMeta({ q, className = '' }) {
 }
 
 // The stem with its pictures. Pictures go where the text says "(See the map below.)", otherwise after the stem.
-export default function QuestionBody({ q, size = 'lg', showMeta = false }) {
+// display: the opening line in the large serif face (the Abhyas practice screen).
+export default function QuestionBody({ q, size = 'lg', showMeta = false, display = false }) {
   const [zoom, setZoom] = useState(null);
   const blocks = stemBlocks(q?.questionText || '', q?.format);
   const imagesPlaced = blocks.some((b) => b.kind === 'images');
   return (
     <div className="flex flex-col gap-3.5">
       {showMeta && <QuestionMeta q={q} />}
-      {blocks.map((b, k) => <Block key={k} block={b} images={q.images} onOpen={setZoom} size={size} lead={k === 0} />)}
+      {blocks.map((b, k) => <Block key={k} block={b} images={q.images} onOpen={setZoom} size={size} lead={k === 0} display={display} />)}
       {!imagesPlaced && <StemImages images={q.images} onOpen={setZoom} />}
       {zoom && (
         <Modal title="Figure" onClose={() => setZoom(null)} width="max-w-4xl">

@@ -53,9 +53,12 @@ function Flow({ user, product, setActiveTab }) {
   }, [go]);
 
   // Sessions built from the student's flagged questions / mistakes
+  // (Abhyas: a normal Abhyas session of one subject's bookmarks, so answers feed revision like any other)
   const startFlagged = async (subject) => {
     try {
-      const data = await mcq('/practice/flagged', { method: 'POST', body: { subject: subject || undefined } });
+      const data = product === 'practice'
+        ? await mcq('/practice/start', { method: 'POST', body: { subject, which: 'bookmarked', count: 100, label: 'Bookmarks' } })
+        : await mcq('/practice/flagged', { method: 'POST', body: { subject: subject || undefined } });
       go({ screen: 'runner', attemptId: data.attemptId, subject: view.subject });
     } catch (err) {
       toast.error(errorMessage(err));
@@ -129,6 +132,7 @@ function Flow({ user, product, setActiveTab }) {
     case 'history':
       body = (
         <McqHistory
+          product={product}
           onBack={backToTests}
           onViewAttempt={(attemptId) => go({ screen: 'analyzer', attemptId, subject: view.subject })}
         />
@@ -137,6 +141,7 @@ function Flow({ user, product, setActiveTab }) {
     case 'flagged':
       body = (
         <McqFlagged
+          product={product}
           onBack={backToTests}
           onPractice={startFlagged}
         />

@@ -21,7 +21,10 @@ const ProgressTooltip = ({ active, payload }) => {
   );
 };
 
-export default function McqHistory({ onBack, onViewAttempt }) {
+// product 'practice' = Abhyas: only practice sessions, "8 of 10 right" instead of marks, no Test/Practice tabs.
+const ABHYAS_SOURCES = ['bank', 'mastery', 'flagged', 'mistakes'];
+export default function McqHistory({ onBack, onViewAttempt, product = 'tests' }) {
+  const abhyas = product === 'practice';
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -34,7 +37,8 @@ export default function McqHistory({ onBack, onViewAttempt }) {
     (async () => {
       try {
         const data = await mcq('/attempts/history');
-        if (!cancelled) setHistory(data.history || []);
+        const rows = data.history || [];
+        if (!cancelled) setHistory(abhyas ? rows.filter((h) => h.mode === 'practice' && ABHYAS_SOURCES.includes(h.source)) : rows);
       } catch (err) {
         if (!cancelled) setError(errorMessage(err, 'Failed to load history.'));
       } finally {
@@ -42,7 +46,7 @@ export default function McqHistory({ onBack, onViewAttempt }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [reloadKey]);
+  }, [reloadKey, abhyas]);
   const retry = () => { setLoading(true); setError(''); setReloadKey((k) => k + 1); };
 
   const subjects = useMemo(() => [...new Set(history.map((h) => h.subject))].sort(), [history]);
@@ -63,11 +67,12 @@ export default function McqHistory({ onBack, onViewAttempt }) {
 
   // Flagged / mistakes sessions mix questions from many tests, so they are listed below but not plotted:
   // a 100% on three hand-picked questions is not comparable with a full test.
-  const chartData = useMemo(() => filtered.filter((h) => (h.source || 'test') === 'test').map((h, i) => {
+  // (Abhyas: subject sessions are plotted; bookmark / mistakes sessions are listed only.)
+  const chartData = useMemo(() => filtered.filter((h) => (abhyas ? ['bank', 'mastery'].includes(h.source) : (h.source || 'test') === 'test')).map((h, i) => {
     const row = { label: `#${i + 1}`, title: h.testTitle, date: formatDate(h.submittedAt), overall: h.accuracyPercent };
     weakestTopics.forEach((t) => { row[t] = h.topicAccuracy.find((x) => x.topic === t)?.accuracy ?? null; });
     return row;
-  }), [filtered, weakestTopics]);
+  }), [filtered, weakestTopics, abhyas]);
 
   // "Compared with last time": latest attempt vs the previous attempt on the SAME test
   const comparison = useMemo(() => {
@@ -91,7 +96,7 @@ export default function McqHistory({ onBack, onViewAttempt }) {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[calc(100vh-73px)] bg-page">
-        <LoadingSpinner text="Loading your attempt history..." />
+        <LoadingSpinner text={abhyas ? 'Loading your sessions...' : 'Loading your attempt history...'} />
       </div>
     );
   }
@@ -102,15 +107,15 @@ export default function McqHistory({ onBack, onViewAttempt }) {
         <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-bold text-text-secondary hover:text-brand mb-3 cursor-pointer">
           <Icon name="arrowLeft" className="w-4 h-4" /> Back
         </button>
-        <h1 className="text-3xl font-display font-extrabold text-text-primary tracking-tight">My progress</h1>
-        <p className="text-base text-text-secondary mt-1">Every attempt you have finished, and how you are improving.</p>
+        <h1 className="text-3xl font-display font-extrabold text-text-primary tracking-tight">{abhyas ? 'History' : 'My progress'}</h1>
+        <p className="text-base text-text-secondary mt-1">{abhyas ? 'Every practice session you have finished, and how your accuracy is moving.' : 'Every attempt you have finished, and how you are improving.'}</p>
       </div>
 
       {error && <ErrorBanner onRetry={retry}>{error}</ErrorBanner>}
 
       {!error && history.length === 0 ? (
-        <EmptyState icon="chart" title="No finished attempts yet" action={<ActionButton tone="primary" icon="arrowLeft" onClick={onBack}>Find a test</ActionButton>}>
-          Once you finish a test or practice session, your results and progress show up here.
+        <EmptyState icon="chart" title={abhyas ? 'No finished sessions yet' : 'No finished attempts yet'} action={<ActionButton tone="primary" icon="arrowLeft" onClick={onBack}>{abhyas ? 'Choose a subject' : 'Find a test'}</ActionButton>}>
+          {abhyas ? 'Once you finish a practice session, it shows up here with its answers and explanations.' : 'Once you finish a test or practice session, your results and progress show up here.'}
         </EmptyState>
       ) : (
         <>
@@ -122,20 +127,20 @@ export default function McqHistory({ onBack, onViewAttempt }) {
                 {subjects.map((s) => <option key={s} value={s}>{displaySubjectName(s)}</option>)}
               </select>
             </label>
-            <div className="flex gap-2" role="tablist" aria-label="Attempt type">
+            {!abhyas && <div className="flex gap-2" role="tablist" aria-label="Attempt type">
               {MODES.map(([id, label]) => (
                 <button key={id} role="tab" aria-selected={mode === id} onClick={() => setMode(id)} className={`px-4 py-2 rounded-full text-sm font-bold cursor-pointer ${mode === id ? 'bg-brand text-text-on-accent' : 'bg-surface border border-border-default text-text-secondary hover:border-text-tertiary'}`}>{label}</button>
               ))}
-            </div>
+            </div>}
           </div>
 
           {filtered.length === 0 ? (
-            <EmptyState icon="filter" title="No attempts match these filters" action={<ActionButton tone="secondary" onClick={() => { setSubject('all'); setMode('all'); }}>Clear filters</ActionButton>} />
+            <EmptyState icon="filter" title={abhyas ? 'No sessions match this subject' : 'No attempts match these filters'} action={<ActionButton tone="secondary" onClick={() => { setSubject('all'); setMode('all'); }}>Clear filters</ActionButton>} />
           ) : (
             <>
-              <Card
+              {chartData.length > 0 && <Card
                 title="Accuracy over time"
-                subtitle={subject === 'all' ? 'Accuracy of each attempt, oldest to newest. Pick a subject to also see your weakest topics.' : `Accuracy in ${displaySubjectName(subject)}, plus your 3 weakest topics from the latest attempt.`}
+                subtitle={subject === 'all' ? `Accuracy of each ${abhyas ? 'session' : 'attempt'}, oldest to newest. Pick a subject to also see your weakest topics.` : `Accuracy in ${displaySubjectName(subject)}, plus your 3 weakest topics from the latest ${abhyas ? 'session' : 'attempt'}.`}
               >
                 <div className="h-[300px]">
                   <ResponsiveContainer width="100%" height="100%">
@@ -163,9 +168,9 @@ export default function McqHistory({ onBack, onViewAttempt }) {
                     {comparison.worst && comparison.worst !== comparison.best && <div className="p-3.5 bg-status-danger-bg border border-status-danger-text/30 rounded-xl"><b className="text-status-danger-text">Slipped most: </b><span className="text-text-secondary">{comparison.worst.topic} ({comparison.worst.delta >= 0 ? '+' : ''}{comparison.worst.delta}%)</span></div>}
                   </div>
                 )}
-              </Card>
+              </Card>}
 
-              <Card title="All attempts" subtitle="Tap one to see its full results and explanations.">
+              <Card title={abhyas ? 'All sessions' : 'All attempts'} subtitle="Tap one to see its full results and explanations.">
                 <ul className="flex flex-col gap-2.5">
                   {list.map((h) => (
                     <li key={h.attemptId}>
@@ -180,7 +185,9 @@ export default function McqHistory({ onBack, onViewAttempt }) {
                           </p>
                         </div>
                         <div className="flex items-center gap-4 shrink-0">
-                          <span className="text-lg font-extrabold text-brand">{h.totalMarksObtained}<span className="text-sm text-text-tertiary font-semibold">/{h.totalMarks}</span></span>
+                          {abhyas
+                            ? <span className="text-lg font-extrabold text-brand">{h.totalCorrect ?? '—'}<span className="text-sm text-text-tertiary font-semibold"> of {(h.totalCorrect ?? 0) + (h.totalWrong ?? 0)} right</span></span>
+                            : <span className="text-lg font-extrabold text-brand">{h.totalMarksObtained}<span className="text-sm text-text-tertiary font-semibold">/{h.totalMarks}</span></span>}
                           <span className="text-sm font-bold text-text-secondary w-14 text-right">{h.accuracyPercent}%</span>
                           <Icon name="chevronRight" className="w-5 h-5 text-text-tertiary" />
                         </div>

@@ -304,6 +304,7 @@ function Progress({ n }) {
 const keyOf = (topic, subtopic) => `${topic}\u0000${subtopic}`;
 
 export default function AbhyasSubject({ subject, user, initialTopic, onBack, onStarted }) {
+  const toast = useToast();
   const [tree, setTree] = useState(null);
   const [requests, setRequests] = useState([]);
   const [error, setError] = useState('');
@@ -348,7 +349,15 @@ export default function AbhyasSubject({ subject, user, initialTopic, onBack, onS
   const price = access.pricing ? (access.pricing.useDiscount ? access.pricing.discountedPrice : access.pricing.price) : null;
   const pending = requests.find((r) => r.purchaseType === 'subject' && requestIsFor(r, 'practice') && r.subject === subject && r.status === 'pending');
   const whole = { topic: '', subtopic: '', questions: totals.questions, seen: totals.seen, wrong: totals.wrong, due: totals.due };
-  const openSheet = (node) => { if (locked && !canSample) return setBuying(!pending && price != null); setSheet(node); };
+  // Locked with no free sample: open the payment, or say why nothing can start yet
+  const openSheet = (node) => {
+    if (locked && !canSample) {
+      if (pending) return toast.info('Your payment is waiting for verification. This subject opens as soon as it is verified.');
+      if (price == null) return toast.info(`${subject} is not on sale yet. Check back soon.`);
+      return setBuying(true);
+    }
+    setSheet(node);
+  };
   const toggle = (name) => setOpen((s) => { const n = new Set(s); if (n.has(name)) n.delete(name); else n.add(name); return n; });
 
   // Mixing: tick subtopics (or a whole topic) and practise them in one session

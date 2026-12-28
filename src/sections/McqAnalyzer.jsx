@@ -8,6 +8,7 @@ import Icon from '../components/mcq/Icon';
 import ReportModal from '../components/mcq/ReportModal';
 import { ActionButton, Card, Chip, ErrorBanner, MasteryBar, MasteryLegend, ModeBadge, ToolButton } from '../components/mcq/ui';
 import { AbhyasHelpers } from '../components/mcq/AbhyasTools';
+import { StepButton } from '../components/today/TodayUI';
 import { useToast } from '../components/Toast';
 import { mcq, errorMessage, formatDuration, formatDate } from '../lib/mcqApi';
 import QuestionBody, { ExplanationPanel, CommunityBars } from '../components/mcq/QuestionBody';
@@ -145,7 +146,7 @@ function ReviewCard({ q, flagged, onFlag, onReport, onTagMistake, abhyas, subjec
           <Chip><Icon name="clock" className="w-3 h-3" /> {formatDuration(q.timeSpentSeconds)}</Chip>
         </div>
         <div className="flex gap-2">
-          <ToolButton icon="bookmark" label={flagged ? 'Flagged' : 'Flag'} active={flagged} onClick={onFlag} hint="Save to your Flagged list to practise again later" />
+          <ToolButton icon="bookmark" label={abhyas ? (flagged ? 'Bookmarked' : 'Bookmark') : (flagged ? 'Flagged' : 'Flag')} active={flagged} onClick={onFlag} hint={abhyas ? 'Keep it in your Bookmarks to practise again later' : 'Save to your Flagged list to practise again later'} />
           <ToolButton icon="alert" label={q.reported ? 'Reported' : 'Report'} active={q.reported} activeTone="danger" onClick={onReport} hint="Tell us if this question or answer is wrong" />
         </div>
       </header>
@@ -213,6 +214,9 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
   const [noteOverrides, setNoteOverrides] = useState({});
   const [simplerOverrides, setSimplerOverrides] = useState({});
   const reviewRef = useRef(null);
+  const fullRef = useRef(null);
+  const [fullOpen, setFullOpen] = useState(false); // practice: "See the full report"
+  const [starting, setStarting] = useState(false);
 
   const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
@@ -315,11 +319,27 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
 
   // Abhyas: start a new session on some of this session's questions (mistakes, similar ones)
   const practiseAgain = async (qs, label) => {
+    if (starting) return;
+    setStarting(true);
     try {
       const d = await mcq('/practice/start', { method: 'POST', body: { subject: result.subject, questionIds: qs.map((q) => q.questionId), label } });
       onStartSession?.(d.attemptId);
     } catch (err) {
       toast.error(errorMessage(err));
+      setStarting(false);
+    }
+  };
+  // Abhyas: the next new questions in the same topic or subtopic
+  const keepGoing = async () => {
+    if (starting) return;
+    setStarting(true);
+    try {
+      const sc = result.scope || {};
+      const d = await mcq('/practice/start', { method: 'POST', body: { subject: result.subject, topic: sc.topic || undefined, subtopic: sc.subtopic || undefined, which: 'new', count: Math.max(5, Math.min(100, total)) } });
+      onStartSession?.(d.attemptId);
+    } catch (err) {
+      toast.error(errorMessage(err));
+      setStarting(false);
     }
   };
 
@@ -328,7 +348,8 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
     setFlagOverrides((prev) => ({ ...prev, [q.questionId]: !was }));
     try {
       await mcq(`/flags/${q.questionId}`, { method: was ? 'DELETE' : 'PUT', body: was ? undefined : {} });
-      toast.success(was ? 'Removed from your Flagged list.' : 'Saved to your Flagged list.', 2200);
+      if (abhyas) toast.success(was ? 'Bookmark removed.' : 'Bookmarked. Find it under Bookmarks on the Abhyas page.', 2200);
+      else toast.success(was ? 'Removed from your Flagged list.' : 'Saved to your Flagged list.', 2200);
     } catch (err) {
       setFlagOverrides((prev) => ({ ...prev, [q.questionId]: was }));
       toast.error(errorMessage(err));
@@ -357,6 +378,453 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
     setTimeout(() => document.getElementById(`review-q-${order}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
   };
 
+  const reviewSection = (
+    <>
+        {/* 3. Question review */}
+        <section ref={reviewRef} className="flex flex-col gap-4 scroll-mt-32" aria-label="Question review">
+          <div>
+            <h2 className="text-xl font-display font-extrabold text-text-primary">{practice ? 'Your answers' : 'Question-by-question review'}</h2>
+            <p className="text-sm text-text-tertiary mt-0.5">{practice ? 'Every question with its explanation. Bookmark anything you want to practise again.' : 'Read every explanation — this is where most of the learning happens. Flag anything you want to practise again.'}</p>
+          </div>
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Review filter">
+            {FILTERS.map(([f, n]) => (
+              <button
+                key={f}
+                role="tab"
+                aria-selected={reviewFilter === f}
+                onClick={() => setReviewFilter(f)}
+                className={`px-4 py-2 rounded-full text-sm font-bold cursor-pointer transition-all ${reviewFilter === f ? 'bg-brand text-text-on-accent' : 'bg-surface border border-border-default text-text-secondary hover:border-text-tertiary'}`}
+              >
+                {f === 'Flagged' && abhyas ? 'Bookmarked' : f} <span className="opacity-70">({n})</span>
+              </button>
+            ))}
+          </div>
+          {filteredReview.length === 0 ? (
+            <div className="bg-surface border border-dashed border-border-default rounded-2xl py-12 text-center text-text-tertiary text-base">No questions in this view.</div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {filteredReview.map((q) => (
+                <div key={q.order} id={`review-q-${q.order}`} className="scroll-mt-32">
+                  <ReviewCard
+                    q={q} flagged={q.flagged} onFlag={() => toggleFlag(q)} onReport={() => setReportTarget(q)} onTagMistake={tagMistake}
+                    abhyas={abhyas} subject={result.subject}
+                    onNote={(id, t) => setNoteOverrides((o) => ({ ...o, [id]: t }))}
+                    onSimpler={(id, t) => setSimplerOverrides((o) => ({ ...o, [id]: t }))}
+                    onStartSession={onStartSession}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+    </>
+  );
+  const analyticsSection = (
+    <>
+        {/* 4. Detailed analytics, tucked away so the page above stays simple */}
+        <div className="flex items-center justify-between gap-3 mt-2">
+          <div>
+            <h2 className="text-xl font-display font-extrabold text-text-primary">Detailed analytics</h2>
+            <p className="text-sm text-text-tertiary mt-0.5">Charts and insights for going deeper. Open only what you need.</p>
+          </div>
+          <ActionButton tone="ghost" size="sm" onClick={() => setAnalyticsOpen(allOpen ? {} : Object.fromEntries(SECTION_KEYS.map((k) => [k, true])))}>{allOpen ? 'Collapse all' : 'Expand all'}</ActionButton>
+        </div>
+
+        <Disclosure id="topics" title="Topics & difficulty" subtitle="Which subjects you are strong in, and how you handle easy vs hard questions." open={!!analyticsOpen.topics} onToggle={() => toggleSection('topics')}>
+          <Card title="Topic-wise accuracy" subtitle="Weakest topics first. Red bars are where extra practice pays off most.">
+            <div style={{ height: Math.max(220, topicBreakdown.length * 44) }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={topicBreakdown} layout="vertical" margin={{ left: 10, right: 20 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" horizontal={false} />
+                  <XAxis type="number" domain={[0, 100]} {...axisProps} />
+                  <YAxis type="category" dataKey="topic" width={170} {...axisProps} />
+                  <Tooltip content={<ChartTooltip />} />
+                  <Bar dataKey="accuracy" name="Accuracy %" radius={[0, 4, 4, 0]}>
+                    {topicBreakdown.map((e) => <Cell key={e.topic} fill={BUCKET_COLORS[e.bucket]} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+          {subtopicBreakdown?.length > 0 && (
+            <Card title="Subtopic drill-down" subtitle="The same result one level deeper, weakest first. Practise these in Abhyas.">
+              <SubtopicTable rows={subtopicBreakdown} />
+            </Card>
+          )}
+          <Card title="Difficulty-wise accuracy" subtitle="Do you slip on easy questions, or struggle only with hard ones?">
+            <div className="h-[240px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={difficultyBreakdown}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" vertical={false} />
+                  <XAxis dataKey="difficulty" {...axisProps} />
+                  <YAxis domain={[0, 100]} {...axisProps} />
+                  <Tooltip content={<ChartTooltip />} />
+                  <Bar dataKey="accuracy" name="Accuracy %" fill="var(--color-brand)" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </Card>
+          {/* only meaningful for the older, hand-tagged questions (Word-file questions have no such tag) */}
+          {questionTypeBreakdown && questionTypeBreakdown.length > 0 && !review.every((q) => q.format) && (
+            <Card title="Conceptual vs factual" subtitle="Is understanding or memorised recall the bigger gap?">
+              <div className="grid grid-cols-2 gap-3">
+                {questionTypeBreakdown.map((qt) => (
+                  <StatCard key={qt.questionType} label={`${qt.questionType[0].toUpperCase()}${qt.questionType.slice(1)}`} value={qt.accuracy === null ? '—' : `${qt.accuracy}%`} sub={`${qt.correct}/${qt.attempted} correct${qt.unattempted ? `, ${qt.unattempted} skipped` : ''}`} />
+                ))}
+              </div>
+            </Card>
+          )}
+        </Disclosure>
+
+        <Disclosure id="sources" title="Question types, exams & years" subtitle="Statement questions vs match-the-pairs, UPSC CSE vs other exams, old vs recent papers." open={!!analyticsOpen.sources} onToggle={() => toggleSection('sources')}>
+          {formatBreakdown?.length > 0 && <Card title="By question type" subtitle={abhyas ? 'Which UPSC question shapes you get wrong most.' : 'Which UPSC question shapes cost you marks.'}><BreakdownTable rows={formatBreakdown} labelKey="label" header="Type" /></Card>}
+          {sourceBreakdown?.length > 0 && <Card title="By exam" subtitle="Where each question was originally asked."><BreakdownTable rows={sourceBreakdown} labelKey="exam" header="Exam" /></Card>}
+          {yearBreakdown?.length > 0 && <Card title="By year" subtitle="Are older or recent papers harder for you?"><BreakdownTable rows={yearBreakdown} labelKey="years" header="Years" /></Card>}
+          {!formatBreakdown?.length && !sourceBreakdown?.length && !yearBreakdown?.length && <p className="text-sm text-text-tertiary">This test's questions were added before question types and sources were recorded.</p>}
+        </Disclosure>
+
+        <Disclosure id="time" title="Time & pace" subtitle="Where your time went, and whether speed affected accuracy." open={!!analyticsOpen.time} onToggle={() => toggleSection('time')}>
+          <Card title="Time per question" subtitle={`Ideal pace is about ${Math.round(timeAnalysis.idealTimePerQuestion)}s per question. Amber = rushed and wrong, red = spent far too long.`}>
+            {narrativeInsights?.timePressureNote && <Note>{narrativeInsights.timePressureNote}</Note>}
+            <div className="h-[280px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <ScatterChart margin={{ left: 10, right: 20, bottom: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" />
+                  <XAxis type="number" dataKey="order" name="Question" {...axisProps} />
+                  <YAxis type="number" dataKey="timeSpentSeconds" name="Seconds" {...axisProps} />
+                  <ReferenceLine y={timeAnalysis.idealTimePerQuestion} stroke="var(--color-brand)" strokeDasharray="4 4" label={{ value: 'Ideal', fill: 'var(--color-brand)', fontSize: 12, position: 'right' }} />
+                  <Tooltip content={<ChartTooltip />} />
+                  <Scatter data={timeAnalysis.perQuestion} fill="var(--color-text-tertiary)">
+                    {timeAnalysis.perQuestion.map((d) => (
+                      <Cell key={d.order} fill={d.tooFast ? 'var(--color-status-warning-text)' : d.tooSlow ? 'var(--color-status-danger-text)' : (d.isCorrect ? 'var(--color-status-success-text)' : 'var(--color-text-tertiary)')} />
+                    ))}
+                  </Scatter>
+                </ScatterChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="grid md:grid-cols-2 gap-3 mt-4 text-sm">
+              <div className="p-3.5 bg-status-warning-bg border border-status-warning-text/30 rounded-xl"><b className="text-status-warning-text">Rushed &amp; wrong: </b><span className="text-text-secondary">{timeAnalysis.rushedWrongQuestions.length === 0 ? 'None' : timeAnalysis.rushedWrongQuestions.map((o) => `Q${o}`).join(', ')}</span></div>
+              <div className="p-3.5 bg-status-danger-bg border border-status-danger-text/30 rounded-xl"><b className="text-status-danger-text">Time sinks: </b><span className="text-text-secondary">{timeAnalysis.timeSinkQuestions.length === 0 ? 'None' : timeAnalysis.timeSinkQuestions.map((o) => `Q${o}`).join(', ')}</span></div>
+            </div>
+          </Card>
+          {timeVsCommunity?.available && <TimeVsOthersCard data={timeVsCommunity} onGo={goToQuestion} />}
+          {hasTimeSlotData && !abhyas && (
+            <Card title="Performance over time" subtitle="Accuracy across the four quarters of the exam — spot fatigue or a slow start.">
+              {narrativeInsights?.fatigueNote && <Note>{narrativeInsights.fatigueNote}</Note>}
+              <div className="h-[240px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={timeSlotBreakdown}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" vertical={false} />
+                    <XAxis dataKey="slot" {...axisProps} />
+                    <YAxis domain={[0, 100]} {...axisProps} />
+                    <Tooltip content={<ChartTooltip />} />
+                    <Bar dataKey="accuracy" name="Accuracy %" fill="var(--color-brand)" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          )}
+          <Card title="Speed vs accuracy by topic" subtitle="Fast and accurate (top-left) is the goal for every topic.">
+            <div className="h-[300px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <ScatterChart margin={{ left: 10, right: 20, bottom: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" />
+                  <XAxis type="number" dataKey="avgTimeSpent" name="Avg time (s)" {...axisProps} />
+                  <YAxis type="number" dataKey="accuracy" name="Accuracy %" domain={[0, 100]} {...axisProps} />
+                  <ReferenceLine y={50} stroke="var(--color-border-default)" strokeDasharray="4 4" />
+                  <Tooltip content={({ active, payload }) => {
+                    if (!active || !payload?.length) return null;
+                    const d = payload[0].payload;
+                    return (
+                      <div className="bg-surface-raised border border-border-default rounded-lg px-3 py-2 text-sm text-text-secondary shadow-xl">
+                        <p className="font-bold">{d.topic}</p>
+                        <p>Accuracy: {d.accuracy}%</p>
+                        <p>Avg time: {d.avgTimeSpent}s</p>
+                        <p style={{ color: QUADRANT_COLORS[d.bucket] }}>{d.bucket}</p>
+                      </div>
+                    );
+                  }} />
+                  <Scatter data={quadrantAnalysis} fill="var(--color-brand)">
+                    {quadrantAnalysis.map((d) => <Cell key={d.topic} fill={QUADRANT_COLORS[d.bucket]} />)}
+                  </Scatter>
+                </ScatterChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="flex flex-wrap gap-4 mt-3 text-xs font-semibold">
+              {Object.entries(QUADRANT_COLORS).map(([label, color]) => (
+                <span key={label} className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full" style={{ background: color }} />{label}</span>
+              ))}
+            </div>
+          </Card>
+        </Disclosure>
+
+        <Disclosure id="decisions" title={abhyas ? 'Confidence' : 'Decisions & risk'} subtitle={abhyas ? 'How well your confidence matched what was right.' : 'Negative marking, and how well your confidence matched reality.'} open={!!analyticsOpen.decisions} onToggle={() => toggleSection('decisions')}>
+          {!abhyas && attemptStrategy && <StrategyCard strategy={attemptStrategy} />}
+          {!abhyas && <Card title="Negative marking impact" subtitle="What wrong answers cost you.">
+            <p className="text-base text-text-secondary mb-4 leading-relaxed">
+              You lost <b className="text-status-danger-text">{negativeMarkingImpact.marksLostToNegativeMarking} marks</b> to {negativeMarkingImpact.totalWrong} wrong answer(s). Skipping those instead would have scored <b className="text-status-success-text">{negativeMarkingImpact.scoreIfWrongWereSkipped}</b>.
+            </p>
+            <div className="h-[200px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={negMarkingData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" vertical={false} />
+                  <XAxis dataKey="name" {...axisProps} />
+                  <YAxis {...axisProps} />
+                  <Tooltip content={<ChartTooltip />} />
+                  <Bar dataKey="value" name="Marks" fill="var(--color-brand)" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="text-xs text-text-tertiary mt-2">“If skipped guessed” is a statistical projection of random guessing (25% chance with 4 options) — not a recommendation to guess.</p>
+          </Card>}
+
+          <Card title="Decision confidence" subtitle="How your self-rated confidence lined up with what was actually correct.">
+            {hasConfidenceData ? (
+              <>
+                <div className="grid md:grid-cols-3 gap-3">
+                  <StatCard label="100% sure" value={`${confidenceBreakdown.sure.correct}/${confidenceBreakdown.sure.total}`} tone="good" />
+                  <StatCard label="Eliminated options" value={`${confidenceBreakdown.elimination.correct}/${confidenceBreakdown.elimination.total}`} />
+                  <StatCard label="Just a guess" value={`${confidenceBreakdown.guess.correct}/${confidenceBreakdown.guess.total}`} />
+                </div>
+                {!abhyas && confidenceImpact && confidenceImpact.elimination.count > 0 && (
+                  <div className="grid md:grid-cols-3 gap-3 mt-3">
+                    {['sure', 'elimination', 'guess'].map((tag) => confidenceImpact[tag].count > 0 && (
+                      <p key={tag} className="text-xs text-text-tertiary text-center">vs random guessing: <b className={confidenceImpact[tag].marksGainedVsRandomGuessing >= 0 ? 'text-status-success-text' : 'text-status-danger-text'}>{confidenceImpact[tag].marksGainedVsRandomGuessing >= 0 ? '+' : ''}{confidenceImpact[tag].marksGainedVsRandomGuessing} marks</b></p>
+                    ))}
+                  </div>
+                )}
+                {narrativeInsights?.confidenceInsight && <div className="mt-4"><Note>{narrativeInsights.confidenceInsight}</Note></div>}
+              </>
+            ) : (
+              <p className="text-sm text-text-tertiary">You did not rate your confidence on any question in this attempt. Try the “How sure are you?” buttons next time.</p>
+            )}
+          </Card>
+
+          {!abhyas && (
+            <Card title="Decision Intelligence Index" subtitle="A calibration score for how well your confidence and risk-taking matched reality.">
+              <div className="flex flex-col md:flex-row items-center gap-6">
+                <div className="text-center shrink-0">
+                  <p className="text-5xl font-extrabold text-brand">{decisionIntelligenceIndex.score}</p>
+                  <p className="text-xs text-text-tertiary font-bold uppercase mt-1">out of 100</p>
+                </div>
+                <p className="text-base text-text-secondary leading-relaxed">{decisionIntelligenceIndex.insight}</p>
+              </div>
+            </Card>
+          )}
+        </Disclosure>
+
+        <Disclosure id="others" title="Compared with other students" subtitle="Questions most students got right that you missed, and the hard ones you cracked." open={!!analyticsOpen.others} onToggle={() => toggleSection('others')}>
+          <CommunityDifficultyCard data={communityDifficulty} onGo={goToQuestion} />
+          {optionHabits?.available && <OptionHabitsCard data={optionHabits} />}
+        </Disclosure>
+
+        <Disclosure id="more" title="Mistake log, trend & insights" subtitle={abhyas ? 'Why you got questions wrong (tag your mistakes in the review), your recent sessions, and call-outs.' : 'Why you lost marks (tag your mistakes in the review), your recent attempts, and call-outs.'} open={!!analyticsOpen.more} onToggle={() => toggleSection('more')}>
+          {summary.totalWrong > 0 && <MistakeLogCard log={mistakeLog} onTag={showMistakes} />}
+          {trend?.length > 1 && <TrendCard trend={trend} />}
+          {personalizedInsights && personalizedInsights.length > 0 && (
+            <ul className="space-y-2">
+              {personalizedInsights.map((insight, i) => (
+                <li key={i} className="text-base text-text-secondary bg-sunken border border-border-default rounded-xl p-3.5 flex gap-2.5"><span className="text-brand font-bold">→</span><span>{insight}</span></li>
+              ))}
+            </ul>
+          )}
+          <div className="grid md:grid-cols-2 gap-3 text-sm text-text-secondary">
+            <div className="p-4 bg-sunken border border-border-default rounded-xl">
+              <b className="text-text-primary">Marked-for-review follow-through: </b>
+              {bonusInsights.markedFollowThrough.totalMarked === 0 ? 'You did not mark any questions for review.' : `${bonusInsights.markedFollowThrough.changedBeforeSubmit}/${bonusInsights.markedFollowThrough.totalMarked} marked questions were revised before submitting.`}
+            </div>
+            <div className="p-4 bg-sunken border border-border-default rounded-xl">
+              <b className="text-text-primary">Changing your mind: </b>
+              {bonusInsights.indecisiveQuestions.length === 0 ? 'No repeated answer changes that ended up wrong.' : `Q${bonusInsights.indecisiveQuestions.join(', Q')} were changed several times and still ended up wrong.`}
+            </div>
+          </div>
+          {narrativeInsights?.attemptProfileNote && <Note>{narrativeInsights.attemptProfileNote}</Note>}
+        </Disclosure>
+    </>
+  );
+  const reportModal = (
+    <>
+        {reportTarget && (
+          <ReportModal
+            question={{ _id: reportTarget.questionId, order: reportTarget.order, questionText: reportTarget.questionText }}
+            attemptId={attemptId}
+            onClose={() => setReportTarget(null)}
+            onSubmitted={() => setReportedIds((prev) => new Set(prev).add(reportTarget.questionId))}
+          />
+        )}
+    </>
+  );
+
+  // ---------- practice sessions (Abhyas): a short summary, your answers, and the full report on request ----------
+  if (practice) {
+    const pr = result.practice;
+    const wrongQs = review.filter((q) => q.isCorrect === false);
+    const trendAt = (trend || []).findIndex((t) => t.current);
+    const prev = trendAt > 0 ? trend[trendAt - 1] : null;
+    const diff = attempted && prev?.accuracy != null ? Math.round(summary.accuracyPercent - prev.accuracy) : null;
+    const prevPct = prev?.accuracy != null ? Math.round(prev.accuracy) : null;
+    let compare = '';
+    if (diff != null) compare = diff >= 5 ? `Better than your last session (${prevPct}%).` : diff <= -5 ? `Lower than your last session (${prevPct}%).` : 'About the same as your last session.';
+    const headline = attempted === 0 ? 'No answers this time.' : `${summary.totalCorrect} of ${attempted} right.`;
+    const leftOut = summary.totalUnattempted;
+
+    // Topic progress: how much of the subtopic(s) in this session the student has now seen
+    const subs = pr?.subtopics || [];
+    const seenSum = subs.reduce((n, x) => n + (x.seen || 0), 0);
+    const qSum = subs.reduce((n, x) => n + (x.questions || 0), 0);
+
+    // "One thing to fix": where most mistakes were
+    const bySub = {};
+    wrongQs.forEach((q) => { const k = q.tags?.[0]?.title || q.tags?.[0]?.section || 'this session'; bySub[k] = (bySub[k] || 0) + 1; });
+    const [topSub, topN] = Object.entries(bySub).sort((a, b) => b[1] - a[1])[0] || [];
+    let fixText = '';
+    if (wrongQs.length === 1) fixText = `Your one mistake was in ${topSub}.`;
+    else if (wrongQs.length > 1 && topN === wrongQs.length) fixText = `All ${wrongQs.length} of your mistakes were in ${topSub}.`;
+    else if (wrongQs.length > 1 && topN >= 2) fixText = `${topN} of your ${wrongQs.length} mistakes were in ${topSub}.`;
+    else if (wrongQs.length > 1) fixText = `Your ${wrongQs.length} mistakes were spread over ${Object.keys(bySub).length} subtopics.`;
+    if (fixText && abhyas) fixText += ' They are saved in your mistakes and come back tomorrow.';
+
+    const canKeepGoing = abhyas && wrongQs.length === 0 && (result.scope?.topic || result.scope?.subtopic) && result.scope?.which !== 'all';
+    const openFull = () => {
+      setFullOpen(true);
+      setTimeout(() => fullRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+    };
+    const showAll = () => {
+      setReviewFilter('All');
+      reviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    const tile = 'min-w-0 p-3 sm:p-4 rounded-[14px] bg-sunken';
+    const crumbs = [abhyas ? 'Abhyas' : 'Practice', result.subject && result.subject !== 'Mixed' ? result.subject : null, result.submittedAt ? formatDate(result.submittedAt) : null].filter(Boolean).join(' · ');
+
+    return (
+      <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 py-8 md:py-10 flex flex-col gap-6">
+        <div>
+          <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-bold text-text-secondary hover:text-brand mb-3 cursor-pointer">
+            <Icon name="arrowLeft" className="w-4 h-4" /> {backLabel}
+          </button>
+          <p className="text-sm font-semibold text-text-secondary">{crumbs}</p>
+          <h1 className="mt-1 text-[26px] md:text-[34px] leading-tight font-display font-bold text-text-primary break-words">{result.testTitle}</h1>
+        </div>
+
+        <section className="bg-surface border border-border-default rounded-[20px] p-5 md:p-7 flex flex-col gap-5" aria-label="How the session went">
+          <span className="self-start px-2.5 py-1 rounded-full bg-accent-soft-bg border border-accent-soft-border text-brand text-xs font-extrabold">Session done</span>
+          <div>
+            <h2 className="text-[28px] md:text-[32px] leading-tight font-display font-bold text-text-primary">{headline} {compare && <span className="text-text-secondary font-semibold">{compare}</span>}</h2>
+            {leftOut > 0 && <p className="mt-2 text-base text-text-secondary">{leftOut} {leftOut === 1 ? 'question was' : 'questions were'} left unanswered{abhyas ? '. Questions you skipped stay new for a later session; ones where you looked at the answer come back tomorrow.' : '.'}</p>}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            <div className={tile}>
+              <p className="text-[12px] sm:text-[13px] font-semibold text-text-secondary">Score</p>
+              <p className="mt-1 font-display text-[20px] sm:text-[28px] font-bold text-text-primary leading-none">{attempted ? `${summary.accuracyPercent}%` : '—'}</p>
+              <p className={`mt-1.5 text-[12px] sm:text-[13px] leading-snug font-bold ${diff > 0 ? 'text-status-success-text' : diff < 0 ? 'text-status-warning-text' : 'text-text-secondary'}`}>
+                {diff == null ? `${summary.totalWrong} wrong` : diff > 0 ? `up from ${prevPct}%` : diff < 0 ? `down from ${prevPct}%` : `same as last time`}
+              </p>
+            </div>
+            <div className={tile}>
+              <p className="text-[12px] sm:text-[13px] font-semibold text-text-secondary">Time</p>
+              <p className="mt-1 font-display text-[20px] sm:text-[28px] font-bold text-text-primary leading-none">{formatDuration(summary.totalTimeSpentSeconds)}</p>
+              <p className="mt-1.5 text-[12px] sm:text-[13px] leading-snug text-text-secondary">{attempted ? `${Math.round(summary.totalTimeSpentSeconds / attempted)} sec a question` : 'no answers'}</p>
+            </div>
+            {subs.length > 0 ? (
+              <div className={tile}>
+                <p className="text-[12px] sm:text-[13px] font-semibold text-text-secondary">Topic progress</p>
+                <p className="mt-1 font-display text-[20px] sm:text-[28px] font-bold text-text-primary leading-none">{seenSum} of {qSum}</p>
+                <p className="mt-1.5 text-[12px] sm:text-[13px] leading-snug text-text-secondary line-clamp-2 break-words" title={subs.length === 1 ? subs[0].subtopic : undefined}>{subs.length === 1 ? `seen in ${subs[0].subtopic}` : `seen across ${subs.length} subtopics`}</p>
+              </div>
+            ) : (
+              <div className={tile}>
+                <p className="text-[12px] sm:text-[13px] font-semibold text-text-secondary">Not answered</p>
+                <p className="mt-1 font-display text-[20px] sm:text-[28px] font-bold text-text-primary leading-none">{leftOut}</p>
+                <p className="mt-1.5 text-[12px] sm:text-[13px] leading-snug text-text-secondary">of {total} questions</p>
+              </div>
+            )}
+          </div>
+
+          {pr?.masteredNow?.length > 0 && (
+            <div className="rounded-[14px] bg-status-success-bg border border-status-success-text/40 px-4 py-3 flex items-start gap-2.5">
+              <Icon name="star" className="w-5 h-5 text-status-success-text mt-0.5 shrink-0" />
+              <p className="text-[15px] text-text-primary"><b className="text-status-success-text">Mastered now:</b> {pr.masteredNow.join(', ')}. These come back less often from here on.</p>
+            </div>
+          )}
+
+          {wrongQs.length > 0 ? (
+            <div className="rounded-[14px] border border-status-warning-text/40 bg-status-warning-bg px-4 py-3.5">
+              <p className="text-[15px] font-extrabold text-status-warning-text">One thing to fix</p>
+              <p className="mt-1 text-[15px] leading-relaxed text-text-primary">{fixText}</p>
+            </div>
+          ) : attempted > 0 ? (
+            <div className="rounded-[14px] border border-status-success-text/40 bg-status-success-bg px-4 py-3.5">
+              <p className="text-[15px] font-extrabold text-status-success-text">Nothing to fix</p>
+              <p className="mt-1 text-[15px] leading-relaxed text-text-primary">Every answer was right.{abhyas ? ' These come back later for revision, so they stick.' : ''}</p>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-3">
+            {wrongQs.length > 0 ? (
+              <>
+                <StepButton icon="refresh" disabled={starting} onClick={() => (abhyas ? practiseAgain(wrongQs, 'Mistakes from this session') : onPracticeMistakes(attemptId))}>{starting ? 'Starting…' : `Practise my ${wrongQs.length} mistake${wrongQs.length !== 1 ? 's' : ''}`}</StepButton>
+                <StepButton quiet icon="eye" onClick={showMistakes}>Review my mistakes</StepButton>
+              </>
+            ) : canKeepGoing ? (
+              <>
+                <StepButton icon="play" disabled={starting} onClick={keepGoing}>{starting ? 'Starting…' : `Keep going in ${result.scope.subtopic || result.scope.topic}`}</StepButton>
+                <StepButton quiet icon="eye" onClick={showAll}>Review my answers</StepButton>
+              </>
+            ) : (
+              <>
+                <StepButton icon="arrowLeft" onClick={onBack}>{backLabel}</StepButton>
+                <StepButton quiet icon="eye" onClick={showAll}>Review my answers</StepButton>
+              </>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 -mt-1">
+            {(wrongQs.length > 0 || canKeepGoing) && <button type="button" onClick={onBack} className="min-h-10 text-[15px] font-bold text-brand hover:underline cursor-pointer">{backLabel}</button>}
+            <button type="button" onClick={openFull} className="min-h-10 text-[15px] font-bold text-brand hover:underline cursor-pointer">See the full report</button>
+          </div>
+        </section>
+
+        {reviewSection}
+
+        <section ref={fullRef} className="flex flex-col gap-4 scroll-mt-28" aria-label="Full report">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-display font-extrabold text-text-primary">Full report</h2>
+              <p className="text-sm text-text-tertiary mt-0.5">Charts and details for going deeper. You do not need them to keep practising.</p>
+            </div>
+            <ActionButton tone="secondary" icon="chevronDown" onClick={() => (fullOpen ? setFullOpen(false) : openFull())} aria-expanded={fullOpen}>{fullOpen ? 'Hide the full report' : 'See the full report'}</ActionButton>
+          </div>
+          {fullOpen && (
+            <>
+              {abhyas && <PracticeReport practice={pr} />}
+              <Card title="More from this session">
+                {weakTopics.length > 0 && (
+                  <div className="mb-4">
+                    <p className="text-sm font-bold text-status-danger-text mb-2">Topics to revise</p>
+                    <div className="flex flex-wrap gap-1.5">{weakTopics.map((t) => <Chip key={t} tone="danger">{t}</Chip>)}</div>
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-3">
+                  <ActionButton tone="secondary" icon="bookmark" onClick={onOpenFlagged}>{abhyas ? 'My bookmarks' : 'My flagged questions'}</ActionButton>
+                  <ActionButton tone="secondary" icon="chart" onClick={onViewHistory}>All my sessions</ActionButton>
+                </div>
+                {attempts && (
+                  <p className="text-sm text-text-tertiary mt-4 leading-relaxed">
+                    {attempts.remaining > 0
+                      ? <>You have <b className="text-text-primary">{attempts.remaining} attempt{attempts.remaining !== 1 ? 's' : ''} left</b> on this test.</>
+                      : <>You have used all attempts on this test. Explanations, flagged questions and mistakes practice stay unlimited.</>}
+                  </p>
+                )}
+              </Card>
+              {analyticsSection}
+            </>
+          )}
+        </section>
+
+        {reportModal}
+      </div>
+    );
+  }
   return (
     <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 md:py-10 flex flex-col gap-6">
       <div>
@@ -441,272 +909,9 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
         )}
       </Card>
 
-      {/* 3. Question review */}
-      <section ref={reviewRef} className="flex flex-col gap-4 scroll-mt-32" aria-label="Question review">
-        <div>
-          <h2 className="text-xl font-display font-extrabold text-text-primary">Question-by-question review</h2>
-          <p className="text-sm text-text-tertiary mt-0.5">Read every explanation — this is where most of the learning happens. Flag anything you want to practise again.</p>
-        </div>
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Review filter">
-          {FILTERS.map(([f, n]) => (
-            <button
-              key={f}
-              role="tab"
-              aria-selected={reviewFilter === f}
-              onClick={() => setReviewFilter(f)}
-              className={`px-4 py-2 rounded-full text-sm font-bold cursor-pointer transition-all ${reviewFilter === f ? 'bg-brand text-text-on-accent' : 'bg-surface border border-border-default text-text-secondary hover:border-text-tertiary'}`}
-            >
-              {f} <span className="opacity-70">({n})</span>
-            </button>
-          ))}
-        </div>
-        {filteredReview.length === 0 ? (
-          <div className="bg-surface border border-dashed border-border-default rounded-2xl py-12 text-center text-text-tertiary text-base">No questions in this view.</div>
-        ) : (
-          <div className="flex flex-col gap-4">
-            {filteredReview.map((q) => (
-              <div key={q.order} id={`review-q-${q.order}`} className="scroll-mt-32">
-                <ReviewCard
-                  q={q} flagged={q.flagged} onFlag={() => toggleFlag(q)} onReport={() => setReportTarget(q)} onTagMistake={tagMistake}
-                  abhyas={abhyas} subject={result.subject}
-                  onNote={(id, t) => setNoteOverrides((o) => ({ ...o, [id]: t }))}
-                  onSimpler={(id, t) => setSimplerOverrides((o) => ({ ...o, [id]: t }))}
-                  onStartSession={onStartSession}
-                />
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* 4. Detailed analytics, tucked away so the page above stays simple */}
-      <div className="flex items-center justify-between gap-3 mt-2">
-        <div>
-          <h2 className="text-xl font-display font-extrabold text-text-primary">Detailed analytics</h2>
-          <p className="text-sm text-text-tertiary mt-0.5">Charts and insights for going deeper. Open only what you need.</p>
-        </div>
-        <ActionButton tone="ghost" size="sm" onClick={() => setAnalyticsOpen(allOpen ? {} : Object.fromEntries(SECTION_KEYS.map((k) => [k, true])))}>{allOpen ? 'Collapse all' : 'Expand all'}</ActionButton>
-      </div>
-
-      <Disclosure id="topics" title="Topics & difficulty" subtitle="Which subjects you are strong in, and how you handle easy vs hard questions." open={!!analyticsOpen.topics} onToggle={() => toggleSection('topics')}>
-        <Card title="Topic-wise accuracy" subtitle="Weakest topics first. Red bars are where extra practice pays off most.">
-          <div style={{ height: Math.max(220, topicBreakdown.length * 44) }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={topicBreakdown} layout="vertical" margin={{ left: 10, right: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" horizontal={false} />
-                <XAxis type="number" domain={[0, 100]} {...axisProps} />
-                <YAxis type="category" dataKey="topic" width={170} {...axisProps} />
-                <Tooltip content={<ChartTooltip />} />
-                <Bar dataKey="accuracy" name="Accuracy %" radius={[0, 4, 4, 0]}>
-                  {topicBreakdown.map((e) => <Cell key={e.topic} fill={BUCKET_COLORS[e.bucket]} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-        {subtopicBreakdown?.length > 0 && (
-          <Card title="Subtopic drill-down" subtitle="The same result one level deeper, weakest first. Practise these in Abhyas.">
-            <SubtopicTable rows={subtopicBreakdown} />
-          </Card>
-        )}
-        <Card title="Difficulty-wise accuracy" subtitle="Do you slip on easy questions, or struggle only with hard ones?">
-          <div className="h-[240px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={difficultyBreakdown}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" vertical={false} />
-                <XAxis dataKey="difficulty" {...axisProps} />
-                <YAxis domain={[0, 100]} {...axisProps} />
-                <Tooltip content={<ChartTooltip />} />
-                <Bar dataKey="accuracy" name="Accuracy %" fill="var(--color-brand)" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-        {/* only meaningful for the older, hand-tagged questions (Word-file questions have no such tag) */}
-        {questionTypeBreakdown && questionTypeBreakdown.length > 0 && !review.every((q) => q.format) && (
-          <Card title="Conceptual vs factual" subtitle="Is understanding or memorised recall the bigger gap?">
-            <div className="grid grid-cols-2 gap-3">
-              {questionTypeBreakdown.map((qt) => (
-                <StatCard key={qt.questionType} label={`${qt.questionType[0].toUpperCase()}${qt.questionType.slice(1)}`} value={qt.accuracy === null ? '—' : `${qt.accuracy}%`} sub={`${qt.correct}/${qt.attempted} correct${qt.unattempted ? `, ${qt.unattempted} skipped` : ''}`} />
-              ))}
-            </div>
-          </Card>
-        )}
-      </Disclosure>
-
-      <Disclosure id="sources" title="Question types, exams & years" subtitle="Statement questions vs match-the-pairs, UPSC CSE vs other exams, old vs recent papers." open={!!analyticsOpen.sources} onToggle={() => toggleSection('sources')}>
-        {formatBreakdown?.length > 0 && <Card title="By question type" subtitle={abhyas ? 'Which UPSC question shapes you get wrong most.' : 'Which UPSC question shapes cost you marks.'}><BreakdownTable rows={formatBreakdown} labelKey="label" header="Type" /></Card>}
-        {sourceBreakdown?.length > 0 && <Card title="By exam" subtitle="Where each question was originally asked."><BreakdownTable rows={sourceBreakdown} labelKey="exam" header="Exam" /></Card>}
-        {yearBreakdown?.length > 0 && <Card title="By year" subtitle="Are older or recent papers harder for you?"><BreakdownTable rows={yearBreakdown} labelKey="years" header="Years" /></Card>}
-        {!formatBreakdown?.length && !sourceBreakdown?.length && !yearBreakdown?.length && <p className="text-sm text-text-tertiary">This test's questions were added before question types and sources were recorded.</p>}
-      </Disclosure>
-
-      <Disclosure id="time" title="Time & pace" subtitle="Where your time went, and whether speed affected accuracy." open={!!analyticsOpen.time} onToggle={() => toggleSection('time')}>
-        <Card title="Time per question" subtitle={`Ideal pace is about ${Math.round(timeAnalysis.idealTimePerQuestion)}s per question. Amber = rushed and wrong, red = spent far too long.`}>
-          {narrativeInsights?.timePressureNote && <Note>{narrativeInsights.timePressureNote}</Note>}
-          <div className="h-[280px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <ScatterChart margin={{ left: 10, right: 20, bottom: 10 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" />
-                <XAxis type="number" dataKey="order" name="Question" {...axisProps} />
-                <YAxis type="number" dataKey="timeSpentSeconds" name="Seconds" {...axisProps} />
-                <ReferenceLine y={timeAnalysis.idealTimePerQuestion} stroke="var(--color-brand)" strokeDasharray="4 4" label={{ value: 'Ideal', fill: 'var(--color-brand)', fontSize: 12, position: 'right' }} />
-                <Tooltip content={<ChartTooltip />} />
-                <Scatter data={timeAnalysis.perQuestion} fill="var(--color-text-tertiary)">
-                  {timeAnalysis.perQuestion.map((d) => (
-                    <Cell key={d.order} fill={d.tooFast ? 'var(--color-status-warning-text)' : d.tooSlow ? 'var(--color-status-danger-text)' : (d.isCorrect ? 'var(--color-status-success-text)' : 'var(--color-text-tertiary)')} />
-                  ))}
-                </Scatter>
-              </ScatterChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="grid md:grid-cols-2 gap-3 mt-4 text-sm">
-            <div className="p-3.5 bg-status-warning-bg border border-status-warning-text/30 rounded-xl"><b className="text-status-warning-text">Rushed &amp; wrong: </b><span className="text-text-secondary">{timeAnalysis.rushedWrongQuestions.length === 0 ? 'None' : timeAnalysis.rushedWrongQuestions.map((o) => `Q${o}`).join(', ')}</span></div>
-            <div className="p-3.5 bg-status-danger-bg border border-status-danger-text/30 rounded-xl"><b className="text-status-danger-text">Time sinks: </b><span className="text-text-secondary">{timeAnalysis.timeSinkQuestions.length === 0 ? 'None' : timeAnalysis.timeSinkQuestions.map((o) => `Q${o}`).join(', ')}</span></div>
-          </div>
-        </Card>
-        {timeVsCommunity?.available && <TimeVsOthersCard data={timeVsCommunity} onGo={goToQuestion} />}
-        {hasTimeSlotData && !abhyas && (
-          <Card title="Performance over time" subtitle="Accuracy across the four quarters of the exam — spot fatigue or a slow start.">
-            {narrativeInsights?.fatigueNote && <Note>{narrativeInsights.fatigueNote}</Note>}
-            <div className="h-[240px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={timeSlotBreakdown}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" vertical={false} />
-                  <XAxis dataKey="slot" {...axisProps} />
-                  <YAxis domain={[0, 100]} {...axisProps} />
-                  <Tooltip content={<ChartTooltip />} />
-                  <Bar dataKey="accuracy" name="Accuracy %" fill="var(--color-brand)" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </Card>
-        )}
-        <Card title="Speed vs accuracy by topic" subtitle="Fast and accurate (top-left) is the goal for every topic.">
-          <div className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <ScatterChart margin={{ left: 10, right: 20, bottom: 10 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" />
-                <XAxis type="number" dataKey="avgTimeSpent" name="Avg time (s)" {...axisProps} />
-                <YAxis type="number" dataKey="accuracy" name="Accuracy %" domain={[0, 100]} {...axisProps} />
-                <ReferenceLine y={50} stroke="var(--color-border-default)" strokeDasharray="4 4" />
-                <Tooltip content={({ active, payload }) => {
-                  if (!active || !payload?.length) return null;
-                  const d = payload[0].payload;
-                  return (
-                    <div className="bg-surface-raised border border-border-default rounded-lg px-3 py-2 text-sm text-text-secondary shadow-xl">
-                      <p className="font-bold">{d.topic}</p>
-                      <p>Accuracy: {d.accuracy}%</p>
-                      <p>Avg time: {d.avgTimeSpent}s</p>
-                      <p style={{ color: QUADRANT_COLORS[d.bucket] }}>{d.bucket}</p>
-                    </div>
-                  );
-                }} />
-                <Scatter data={quadrantAnalysis} fill="var(--color-brand)">
-                  {quadrantAnalysis.map((d) => <Cell key={d.topic} fill={QUADRANT_COLORS[d.bucket]} />)}
-                </Scatter>
-              </ScatterChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="flex flex-wrap gap-4 mt-3 text-xs font-semibold">
-            {Object.entries(QUADRANT_COLORS).map(([label, color]) => (
-              <span key={label} className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full" style={{ background: color }} />{label}</span>
-            ))}
-          </div>
-        </Card>
-      </Disclosure>
-
-      <Disclosure id="decisions" title={abhyas ? 'Confidence' : 'Decisions & risk'} subtitle={abhyas ? 'How well your confidence matched what was right.' : 'Negative marking, and how well your confidence matched reality.'} open={!!analyticsOpen.decisions} onToggle={() => toggleSection('decisions')}>
-        {!abhyas && attemptStrategy && <StrategyCard strategy={attemptStrategy} />}
-        {!abhyas && <Card title="Negative marking impact" subtitle="What wrong answers cost you.">
-          <p className="text-base text-text-secondary mb-4 leading-relaxed">
-            You lost <b className="text-status-danger-text">{negativeMarkingImpact.marksLostToNegativeMarking} marks</b> to {negativeMarkingImpact.totalWrong} wrong answer(s). Skipping those instead would have scored <b className="text-status-success-text">{negativeMarkingImpact.scoreIfWrongWereSkipped}</b>.
-          </p>
-          <div className="h-[200px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={negMarkingData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" vertical={false} />
-                <XAxis dataKey="name" {...axisProps} />
-                <YAxis {...axisProps} />
-                <Tooltip content={<ChartTooltip />} />
-                <Bar dataKey="value" name="Marks" fill="var(--color-brand)" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-          <p className="text-xs text-text-tertiary mt-2">“If skipped guessed” is a statistical projection of random guessing (25% chance with 4 options) — not a recommendation to guess.</p>
-        </Card>}
-
-        <Card title="Decision confidence" subtitle="How your self-rated confidence lined up with what was actually correct.">
-          {hasConfidenceData ? (
-            <>
-              <div className="grid md:grid-cols-3 gap-3">
-                <StatCard label="100% sure" value={`${confidenceBreakdown.sure.correct}/${confidenceBreakdown.sure.total}`} tone="good" />
-                <StatCard label="Eliminated options" value={`${confidenceBreakdown.elimination.correct}/${confidenceBreakdown.elimination.total}`} />
-                <StatCard label="Just a guess" value={`${confidenceBreakdown.guess.correct}/${confidenceBreakdown.guess.total}`} />
-              </div>
-              {!abhyas && confidenceImpact && confidenceImpact.elimination.count > 0 && (
-                <div className="grid md:grid-cols-3 gap-3 mt-3">
-                  {['sure', 'elimination', 'guess'].map((tag) => confidenceImpact[tag].count > 0 && (
-                    <p key={tag} className="text-xs text-text-tertiary text-center">vs random guessing: <b className={confidenceImpact[tag].marksGainedVsRandomGuessing >= 0 ? 'text-status-success-text' : 'text-status-danger-text'}>{confidenceImpact[tag].marksGainedVsRandomGuessing >= 0 ? '+' : ''}{confidenceImpact[tag].marksGainedVsRandomGuessing} marks</b></p>
-                  ))}
-                </div>
-              )}
-              {narrativeInsights?.confidenceInsight && <div className="mt-4"><Note>{narrativeInsights.confidenceInsight}</Note></div>}
-            </>
-          ) : (
-            <p className="text-sm text-text-tertiary">You did not rate your confidence on any question in this attempt. Try the “How sure are you?” buttons next time.</p>
-          )}
-        </Card>
-
-        {!abhyas && (
-          <Card title="Decision Intelligence Index" subtitle="A calibration score for how well your confidence and risk-taking matched reality.">
-            <div className="flex flex-col md:flex-row items-center gap-6">
-              <div className="text-center shrink-0">
-                <p className="text-5xl font-extrabold text-brand">{decisionIntelligenceIndex.score}</p>
-                <p className="text-xs text-text-tertiary font-bold uppercase mt-1">out of 100</p>
-              </div>
-              <p className="text-base text-text-secondary leading-relaxed">{decisionIntelligenceIndex.insight}</p>
-            </div>
-          </Card>
-        )}
-      </Disclosure>
-
-      <Disclosure id="others" title="Compared with other students" subtitle="Questions most students got right that you missed, and the hard ones you cracked." open={!!analyticsOpen.others} onToggle={() => toggleSection('others')}>
-        <CommunityDifficultyCard data={communityDifficulty} onGo={goToQuestion} />
-        {optionHabits?.available && <OptionHabitsCard data={optionHabits} />}
-      </Disclosure>
-
-      <Disclosure id="more" title="Mistake log, trend & insights" subtitle={abhyas ? 'Why you got questions wrong (tag your mistakes in the review), your recent sessions, and call-outs.' : 'Why you lost marks (tag your mistakes in the review), your recent attempts, and call-outs.'} open={!!analyticsOpen.more} onToggle={() => toggleSection('more')}>
-        {summary.totalWrong > 0 && <MistakeLogCard log={mistakeLog} onTag={showMistakes} />}
-        {trend?.length > 1 && <TrendCard trend={trend} />}
-        {personalizedInsights && personalizedInsights.length > 0 && (
-          <ul className="space-y-2">
-            {personalizedInsights.map((insight, i) => (
-              <li key={i} className="text-base text-text-secondary bg-sunken border border-border-default rounded-xl p-3.5 flex gap-2.5"><span className="text-brand font-bold">→</span><span>{insight}</span></li>
-            ))}
-          </ul>
-        )}
-        <div className="grid md:grid-cols-2 gap-3 text-sm text-text-secondary">
-          <div className="p-4 bg-sunken border border-border-default rounded-xl">
-            <b className="text-text-primary">Marked-for-review follow-through: </b>
-            {bonusInsights.markedFollowThrough.totalMarked === 0 ? 'You did not mark any questions for review.' : `${bonusInsights.markedFollowThrough.changedBeforeSubmit}/${bonusInsights.markedFollowThrough.totalMarked} marked questions were revised before submitting.`}
-          </div>
-          <div className="p-4 bg-sunken border border-border-default rounded-xl">
-            <b className="text-text-primary">Changing your mind: </b>
-            {bonusInsights.indecisiveQuestions.length === 0 ? 'No repeated answer changes that ended up wrong.' : `Q${bonusInsights.indecisiveQuestions.join(', Q')} were changed several times and still ended up wrong.`}
-          </div>
-        </div>
-        {narrativeInsights?.attemptProfileNote && <Note>{narrativeInsights.attemptProfileNote}</Note>}
-      </Disclosure>
-
-      {reportTarget && (
-        <ReportModal
-          question={{ _id: reportTarget.questionId, order: reportTarget.order, questionText: reportTarget.questionText }}
-          attemptId={attemptId}
-          onClose={() => setReportTarget(null)}
-          onSubmitted={() => setReportedIds((prev) => new Set(prev).add(reportTarget.questionId))}
-        />
-      )}
+      {reviewSection}
+      {analyticsSection}
+      {reportModal}
     </div>
   );
 }
