@@ -891,7 +891,10 @@ export function AbhyasLiveSwitch() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    mcq('/admin/abhyas-live').then(setStatus).catch((err) => setError(errorMessage(err)));
+    // A server from before this switch answers with something else: say so instead of breaking the page
+    mcq('/admin/abhyas-live')
+      .then((d) => (d && typeof d.live === 'boolean' && d.confirm ? setStatus(d) : setError('the server is still being updated. Refresh this page in a few minutes.')))
+      .catch((err) => setError(errorMessage(err)));
   }, []);
 
   if (error) return <p className="mb-6 text-sm text-status-danger-text font-semibold">Could not load the Abhyas switch: {error}</p>;
