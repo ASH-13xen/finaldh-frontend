@@ -932,7 +932,7 @@ export function AbhyasLiveSwitch() {
               ? (status.forcedByEnv
                 ? 'Switched on by ABHYAS_LIVE=true in the server settings on Render.'
                 : `Since ${formatDate(status.changedAt)}${status.changedBy ? `, by ${status.changedBy}` : ''}.`)
-              : `Students see "MCQ Tests · Soon" and cannot open or buy it. ${status.subjects} subjects and ${status.questions.toLocaleString('en-IN')} questions are ready.`}
+              : `Students see ${PRODUCTS.practice.name} marked “Soon” in their menu and cannot open or buy it. ${status.subjects} subjects and ${status.questions.toLocaleString('en-IN')} questions are ready.`}
           </p>
           {!status.live && unpriced.length > 0 && (
             <p className="text-xs text-status-warning-text font-semibold mt-1.5">
@@ -961,7 +961,7 @@ export function AbhyasLiveSwitch() {
           <div className="flex flex-col gap-3 text-sm text-text-secondary leading-relaxed">
             {turningOn ? (
               <ul className="list-disc pl-5 flex flex-col gap-1">
-                <li>Every student gets {PRODUCTS.practice.name} in their menu, in place of “MCQ Tests · Soon”.</li>
+                <li>Every student can open {PRODUCTS.practice.name} from their menu and their Today page (the “Soon” mark goes away).</li>
                 <li>They can practise the free sample questions you set, and buy subjects on Buy &amp; Plans.</li>
                 <li>{status.subjects} subjects and {status.questions.toLocaleString('en-IN')} questions are in the bank.</li>
                 {unpriced.length > 0 && (

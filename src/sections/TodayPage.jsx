@@ -126,11 +126,11 @@ function Today({ user, setActiveTab }) {
   if (courses) {
     steps.push({ key: 'courses', kind: 'My courses', title: 'Download your notes', text: `${plural(courses, 'course')} ready in My courses.`, action: 'Open my courses', go: () => setActiveTab('student') });
   }
-  if (interviewOpen) {
-    steps.push({ key: 'interview', kind: 'Interview', title: 'Prepare for your interview', text: 'Predicted questions from your DAF, real interview questions, and timed answers with feedback.', action: 'Open Abhivyakti', go: openInterview });
-  }
   if (!courses && !ownedSubjects) {
     steps.push({ key: 'buy', kind: 'Buy & Plans', title: 'Pick your first course', text: abhyasOpen ? `PDF notes for Prelims and Mains, and ${PRODUCTS.practice.name} subjects from ₹500.` : 'PDF notes for Prelims, Mains and the interview.', action: 'See Buy & Plans', go: () => setActiveTab('purchase_courses') });
+  }
+  if (interviewOpen) {
+    steps.push({ key: 'interview', kind: 'Interview', title: 'Prepare for your interview', text: 'Predicted questions from your DAF, real interview questions, and timed answers with feedback.', action: 'Open Abhivyakti', go: openInterview });
   }
 
   const hero = steps[0];

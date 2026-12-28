@@ -353,7 +353,7 @@ export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
       ? [['Student side', studentLinks], ['Admin', links.filter((l) => l.admin)]]
       : groupsOf(studentLinks);
   // Phones: the five places students use most, always one tap away at the bottom of the screen
-  const tabBar = user && !user.isAdmin && !focus && newLayout ? ['home', 'student', 'abhyas', 'interview', 'purchase'].map((k) => links.find((l) => l.key === k)).filter(Boolean) : [];
+  const tabBar = user && !user.isAdmin && !focus && newLayout ? ['home', 'student', abhyasLive() ? 'abhyas' : 'progress', 'interview', 'purchase'].map((k) => links.find((l) => l.key === k)).filter(Boolean) : [];
 
   return (
     <>

@@ -62,9 +62,10 @@ function App() {
     if (back && back.startsWith("interview_") && (activeTab === "login" || activeTab === "buy_pdfs" || activeTab.startsWith("interview_"))) {
       navigate(back);
     } else if (activeTab === "login" || activeTab === "buy_pdfs") {
-      // The admin lands on Manage Courses. Students land on their dashboard; with the new layout, on Buy & Plans (the
-      // signed-in version of the page visitors see first).
-      navigate(user.isAdmin ? "manage_courses" : NEW_STUDENT_LAYOUT ? "purchase_courses" : "student");
+      // The admin lands on Manage Courses. With the new layout a student who owns something lands on Today (their
+      // next step), one who owns nothing yet on Buy & Plans; with the old layout, on their dashboard.
+      const ownsSomething = (user.ownedCourseIds?.length || 0) > 0 || (user.purchasedAbhyasSubjects?.length || 0) > 0;
+      navigate(user.isAdmin ? "manage_courses" : NEW_STUDENT_LAYOUT ? (ownsSomething ? "home" : "purchase_courses") : "student");
     }
   }, [user]);
 

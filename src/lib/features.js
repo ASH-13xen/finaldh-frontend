@@ -38,10 +38,11 @@ export function useAbhyasLive() {
 // admins can still build tests and prices under Manage MCQ.
 export const KASAUTI_LIVE = false;
 
-// The new student layout (side menu, Home page, phone tab bar, Buy & Plans as the landing page). While false,
-// students keep the layout they had before the Abhyas/Kasauti work (links in the top bar, "MCQ Tests - Soon")
-// and only admins see the new one. Turn on with Abhyas, or with whichever redesign replaces it.
-export const NEW_STUDENT_LAYOUT = false;
+// The "one clear next step" layout (canvas idea 1): side menu, the Today page, phone tab bar. On for everybody
+// since 2026-12-28 (the client's "students don't know which course to use how"). Abhyas inside it stays
+// "Soon" for students until an admin makes it live. Set to false to give students back the old layout
+// (links in the top bar, "MCQ Tests - Soon"); admins always get the new one.
+export const NEW_STUDENT_LAYOUT = true;
 export const newStudentLayout = (user) => Boolean(user?.isAdmin) || NEW_STUDENT_LAYOUT;
 
 // Is this MCQ product ('practice' = Abhyas, 'tests' = Kasauti) open to students?
