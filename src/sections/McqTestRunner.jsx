@@ -6,6 +6,9 @@ import ReportModal from '../components/mcq/ReportModal';
 import { HelpModal } from '../components/mcq/HelpAndTour';
 import { useToast } from '../components/Toast';
 import { mcq, errorMessage, formatClock } from '../lib/mcqApi';
+import QuestionBody, { ExplanationPanel, CommunityBars } from '../components/mcq/QuestionBody';
+import { AbhyasHelpers } from '../components/mcq/AbhyasTools';
+import { setFocusMode } from '../lib/focusMode';
 
 const CONFIDENCE_OPTIONS = [
   { tag: 'sure', label: '100% sure', hint: 'You are certain' },
@@ -101,33 +104,50 @@ function Palette({ questions, meta, flaggedSet, current, filter, setFilter, prac
   );
 }
 
-function OptionButton({ option, selected, revealed, isCorrectOption, isWrongPick, disabled, onPick }) {
+// An answer option. The small button on its right strikes the option out (ruled out); picking a struck
+// option brings it back.
+function OptionButton({ option, selected, revealed, isCorrectOption, isWrongPick, disabled, struck, onPick, onStrike }) {
   let cls = 'border-border-default bg-surface hover:border-text-tertiary hover:bg-sunken/60';
   let badge = 'border-border-default text-text-tertiary';
   if (revealed && isCorrectOption) { cls = 'border-status-success-text bg-status-success-bg'; badge = 'border-status-success-text bg-status-success-text text-white'; }
   else if (revealed && isWrongPick) { cls = 'border-status-danger-text bg-status-danger-bg'; badge = 'border-status-danger-text bg-status-danger-text text-white'; }
   else if (selected) { cls = 'border-brand bg-accent-soft-bg'; badge = 'border-brand bg-brand text-text-on-accent'; }
+  const faded = struck && !selected && !(revealed && isCorrectOption);
 
   return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      disabled={disabled}
-      onClick={onPick}
-      className={`w-full text-left flex items-start gap-3.5 p-4 rounded-xl border-2 transition-all min-h-14 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${disabled ? 'cursor-default' : 'cursor-pointer'} ${cls}`}
-    >
-      <span className={`shrink-0 w-8 h-8 rounded-full border-2 flex items-center justify-center text-sm font-extrabold ${badge}`}>
-        {revealed && isCorrectOption ? <Icon name="check" className="w-4 h-4" strokeWidth={3} /> : revealed && isWrongPick ? <Icon name="x" className="w-4 h-4" strokeWidth={3} /> : option.label}
-      </span>
-      <span className="text-base text-text-primary leading-relaxed pt-0.5 flex-1">{option.text}</span>
-      {revealed && isCorrectOption && <span className="text-xs font-extrabold uppercase text-status-success-text pt-1.5">Correct</span>}
-      {revealed && isWrongPick && <span className="text-xs font-extrabold uppercase text-status-danger-text pt-1.5">Your answer</span>}
-    </button>
+    <div className="relative">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={selected}
+        disabled={disabled}
+        onClick={onPick}
+        className={`w-full text-left flex items-start gap-3.5 p-4 ${onStrike && !revealed ? 'pr-14' : ''} rounded-xl border-2 transition-all min-h-14 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand ${disabled ? 'cursor-default' : 'cursor-pointer'} ${cls} ${faded ? 'opacity-55' : ''}`}
+      >
+        <span className={`shrink-0 w-8 h-8 rounded-full border-2 flex items-center justify-center text-sm font-extrabold ${badge}`}>
+          {revealed && isCorrectOption ? <Icon name="check" className="w-4 h-4" strokeWidth={3} /> : revealed && isWrongPick ? <Icon name="x" className="w-4 h-4" strokeWidth={3} /> : option.label}
+        </span>
+        <span className={`text-base text-text-primary leading-relaxed pt-0.5 flex-1 ${faded ? 'line-through decoration-2 decoration-text-tertiary' : ''}`}>{option.text}</span>
+        {revealed && isCorrectOption && <span className="text-xs font-extrabold uppercase text-status-success-text pt-1.5">Correct</span>}
+        {revealed && isWrongPick && <span className="text-xs font-extrabold uppercase text-status-danger-text pt-1.5">Your answer</span>}
+      </button>
+      {onStrike && !revealed && (
+        <button
+          type="button"
+          onClick={onStrike}
+          aria-pressed={!!struck}
+          aria-label={struck ? `Bring back option ${option.label}` : `Strike out option ${option.label}`}
+          title={struck ? 'Bring this option back' : 'Strike out: rule this option out'}
+          className={`absolute right-2.5 top-3 w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer border transition-all ${struck ? 'bg-text-tertiary/15 border-text-tertiary/40 text-text-primary' : 'border-transparent text-text-tertiary hover:text-text-primary hover:bg-sunken'}`}
+        >
+          <Icon name={struck ? 'undo' : 'strike'} className="w-4 h-4" />
+        </button>
+      )}
+    </div>
   );
 }
 
-export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
+export default function McqTestRunner({ attemptId, onExit, onSubmitted, onStartSession }) {
   const toast = useToast();
 
   const [phase, setPhase] = useState('loading'); // loading | ready | error
@@ -152,6 +172,7 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
   const [reportOpen, setReportOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [notes, setNotes] = useState({}); // Abhyas: the student's note per question id
 
   // Refs hold the "latest" values that timers, key handlers and the save queue need without re-subscribing.
   const metaRef = useRef({});
@@ -172,6 +193,8 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
   const total = questions.length;
 
   useEffect(() => { metaRef.current = meta; }, [meta]);
+  // Side menu and phone tab bar step aside while answering.
+  useEffect(() => { setFocusMode(true); return () => setFocusMode(false); }, []);
   useEffect(() => { currentRef.current = current; }, [current]);
 
   // ---------- ordered save queue ----------
@@ -229,6 +252,8 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
           m[r.order] = {
             status: r.status, selectedOption: r.selectedOption, confidenceTag: r.confidenceTag ?? null,
             revealed: !!r.revealed, correctOption: r.correctOption, explanation: r.explanation, examSource: r.examSource,
+            verified: !!r.verified, alsoAsked: r.alsoAsked || [], community: r.community || null, simpler: r.simpler || '',
+            eliminated: r.eliminated || [],
             isCorrect: r.revealed && r.selectedOption ? r.selectedOption === r.correctOption : (r.revealed ? null : undefined)
           };
           times[r.order] = r.timeSpentSeconds || 0;
@@ -241,6 +266,7 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
         setAttempt({ mode: data.mode, source: data.source, title: data.testTitle, attempts: data.attempts, subject: data.subject });
         setTimerOn(data.timerEnabled !== false);
         setQuestions(data.questions || []);
+        setNotes(Object.fromEntries((data.questions || []).filter((x) => x.note).map((x) => [String(x._id), x.note])));
         setMeta(m);
         setFlagged(new Set(data.flaggedOrders || []));
         setCurrent(start);
@@ -348,9 +374,25 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
     const m = metaRef.current[order] || {};
     if (m.revealed) return;
     const status = isMarked(m) ? 'answered-marked-for-review' : 'answered';
-    updateMeta(order, { selectedOption: label, status });
+    // Picking a struck-out option brings it back
+    const unstrike = (m.eliminated || []).includes(label) ? { eliminated: m.eliminated.filter((x) => x !== label) } : {};
+    updateMeta(order, { selectedOption: label, status, ...unstrike });
     // Saved immediately - an answer is never lost just because the student closed the tab before pressing Next.
-    enqueuePatch(order, { selectedOption: label, status, confidenceTag: m.confidenceTag ?? null });
+    enqueuePatch(order, { selectedOption: label, status, confidenceTag: m.confidenceTag ?? null, ...unstrike });
+  }, [updateMeta, enqueuePatch]);
+
+  // Strike an option out (or bring it back). Ruling options out is "elimination", so an untagged answer gets
+  // that confidence tag for the analysis; the student can still change it.
+  const toggleStrike = useCallback((label) => {
+    const order = currentRef.current;
+    const m = metaRef.current[order] || {};
+    if (m.revealed) return;
+    const set = new Set(m.eliminated || []);
+    if (set.has(label)) set.delete(label); else set.add(label);
+    const eliminated = [...set].sort();
+    const tag = eliminated.length && !m.confidenceTag ? { confidenceTag: 'elimination' } : {};
+    updateMeta(order, { eliminated, ...tag });
+    enqueuePatch(order, { eliminated, ...tag });
   }, [updateMeta, enqueuePatch]);
 
   const clearResponse = useCallback(() => {
@@ -408,6 +450,7 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
       }));
       updateMeta(order, {
         revealed: true, correctOption: res.correctOption, explanation: res.explanation, examSource: res.examSource,
+        verified: !!res.verified, alsoAsked: res.alsoAsked || [], community: res.community || null, simpler: res.simpler || '',
         selectedOption: res.selectedOption, isCorrect: res.isCorrect, status: res.selectedOption ? (isMarked(m) ? 'answered-marked-for-review' : 'answered') : m.status
       });
     } catch (err) {
@@ -453,13 +496,14 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
   // ---------- keyboard ----------
   // Handlers change every render, so the listener reads them from a ref instead of re-subscribing.
   useEffect(() => {
-    actionsRef.current = { pickOption, goTo, saveAndNext, checkAnswer, toggleMarked, toggleFlag, openReport: () => setReportOpen(true) };
+    actionsRef.current = { pickOption, toggleStrike, goTo, saveAndNext, checkAnswer, toggleMarked, toggleFlag, openReport: () => setReportOpen(true) };
   });
   const modalOpen = submitOpen || reportOpen || helpOpen || exitOpen || paletteOpen;
   useEffect(() => {
     if (phase !== 'ready') return undefined;
     const onKey = (e) => {
       if (modalOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
       const tag = e.target?.tagName;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
       const a = actionsRef.current;
@@ -469,7 +513,8 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
       // running the shortcut. Using any shortcut key releases focus so the keyboard flow stays consistent.
       const isShortcut = ('abcd'.includes(key) && key.length === 1) || ['1', '2', '3', '4', 'arrowright', 'arrowleft', 'n', 'p', 'm', 'f', 'r'].includes(key);
       if (isShortcut && tag === 'BUTTON') e.target.blur();
-      if ('abcd'.includes(key) && key.length === 1) { a.pickOption(key.toUpperCase()); e.preventDefault(); }
+      if (e.shiftKey && 'abcd'.includes(key) && key.length === 1) { a.toggleStrike(key.toUpperCase()); e.preventDefault(); }
+      else if ('abcd'.includes(key) && key.length === 1) { a.pickOption(key.toUpperCase()); e.preventDefault(); }
       else if (['1', '2', '3', '4'].includes(key)) { a.pickOption('ABCD'[Number(key) - 1]); e.preventDefault(); }
       else if (key === 'arrowright' || key === 'n') { a.goTo(cur + 1); }
       else if (key === 'arrowleft' || key === 'p') { a.goTo(cur - 1); }
@@ -523,6 +568,8 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
   const isLast = current >= total;
   const marked = isMarked(m);
   const isFlagged = flagged.has(current);
+  const bankSession = attempt.source === 'bank' || attempt.source === 'mastery';
+  const note = q ? notes[String(q._id)] : null;
 
   return (
     <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 flex flex-col gap-4">
@@ -600,7 +647,7 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
                 </div>
               </header>
 
-              <p className="text-lg md:text-xl font-semibold text-text-primary leading-relaxed whitespace-pre-wrap">{q.questionText}</p>
+              <QuestionBody q={q} showMeta={practice} />
 
               <div className="flex flex-col gap-3" role="radiogroup" aria-label="Answer options">
                 {q.options.map((opt) => (
@@ -612,7 +659,9 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
                     isCorrectOption={revealed && m.correctOption === opt.label}
                     isWrongPick={revealed && m.selectedOption === opt.label && m.correctOption !== opt.label}
                     disabled={revealed}
+                    struck={(m.eliminated || []).includes(opt.label)}
                     onPick={() => pickOption(opt.label)}
+                    onStrike={() => toggleStrike(opt.label)}
                   />
                 ))}
               </div>
@@ -624,15 +673,27 @@ export default function McqTestRunner({ attemptId, onExit, onSubmitted }) {
                     <Icon name={m.isCorrect ? 'check' : m.isCorrect === false ? 'x' : 'info'} className="w-5 h-5" strokeWidth={3} />
                     {m.isCorrect ? 'Correct — well done!' : m.isCorrect === false ? `Not quite. The correct answer is ${m.correctOption}.` : `The correct answer is ${m.correctOption}.`}
                   </div>
-                  <div className="rounded-xl bg-sunken border border-border-default px-5 py-4">
-                    <p className="text-xs font-extrabold uppercase tracking-wider text-text-tertiary mb-1.5">Explanation</p>
-                    <p className="text-base text-text-secondary leading-relaxed whitespace-pre-wrap">{m.explanation || 'No explanation has been added for this question yet.'}</p>
-                    {m.examSource && <p className="mt-3"><Chip tone="brand">Appeared in: {m.examSource}</Chip></p>}
-                  </div>
+                  <CommunityBars community={m.community} options={q.options} correctOption={m.correctOption} selectedOption={m.selectedOption} />
+                  <ExplanationPanel explanation={m.explanation} verified={m.verified} alsoAsked={m.alsoAsked} examSource={m.examSource} />
+                  {bankSession && (
+                    <AbhyasHelpers
+                      questionId={q._id}
+                      subject={attempt.subject}
+                      note={note}
+                      simpler={m.simpler}
+                      onNote={(t) => setNotes((n) => ({ ...n, [String(q._id)]: t }))}
+                      onSimpler={(t) => updateMeta(current, { simpler: t })}
+                      onStart={onStartSession ? async (newId) => { await Promise.race([chainRef.current, new Promise((r) => setTimeout(r, 3000))]); onStartSession(newId); } : undefined}
+                    />
+                  )}
                   <button onClick={() => setReportOpen(true)} className="self-start inline-flex items-center gap-1.5 text-sm font-bold text-text-tertiary hover:text-status-danger-text cursor-pointer">
                     <Icon name="alert" className="w-4 h-4" /> Think this answer is wrong? Report it
                   </button>
                 </div>
+              )}
+
+              {!revealed && bankSession && note && (
+                <p className="text-xs text-text-tertiary flex items-center gap-1.5 -mt-2"><Icon name="notepad" className="w-3.5 h-3.5 text-brand" /> You wrote a note on this question. It shows once you check your answer.</p>
               )}
 
               {!revealed && (

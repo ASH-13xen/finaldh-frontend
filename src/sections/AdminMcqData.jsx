@@ -2,12 +2,14 @@ import { useState, useEffect } from 'react';
 
 import { SUBJECT_NAMES, OPTIONAL_NAMES, displaySubjectName } from '../lib/mcqSubjects';
 import { mcq, errorMessage } from '../lib/mcqApi';
+import { PRODUCTS } from '../lib/mcqProducts';
 import { ToastProvider, useToast } from '../components/Toast';
 import Icon from '../components/mcq/Icon';
 import { ActionButton, Chip, Modal } from '../components/mcq/ui';
 import QuestionEditor from '../components/mcq/QuestionEditor';
 import AdminMcqReports from './AdminMcqReports';
 import AdminMcqAttempts from './AdminMcqAttempts';
+import { WordFilesTab, QuestionBankTab, KasautiTestsTab, ProductPricingTab } from './AdminMcqBank';
 import RazorpayPaymentDetails from '../components/RazorpayPaymentDetails';
 
 function UploadSummary({ summary }) {
@@ -731,142 +733,6 @@ function BuildQuestionsTab({ tests, loadingTests, refreshTests, editRequest, onE
   );
 }
 
-function SubjectPricingTab() {
-  const toast = useToast();
-  const [subjects, setSubjects] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [drafts, setDrafts] = useState({});
-  const [savingSubject, setSavingSubject] = useState(null);
-  const [savedSubject, setSavedSubject] = useState(null);
-
-  const fetchPricing = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('/api/mcq/admin/subject-pricing', { headers: { Authorization: `Bearer ${token}` } });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to load subject pricing');
-      setSubjects(data.subjects || []);
-      const initialDrafts = {};
-      (data.subjects || []).forEach(s => {
-        initialDrafts[s.subject] = { price: String(s.price), discountedPrice: String(s.discountedPrice || ''), useDiscount: s.useDiscount };
-      });
-      setDrafts(initialDrafts);
-    } catch (err) {
-      console.error(err);
-      setError(err.message || 'Failed to load subject pricing.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { fetchPricing(); }, []);
-
-  const updateDraft = (subject, field, value) => {
-    setDrafts(prev => ({ ...prev, [subject]: { ...prev[subject], [field]: value } }));
-  };
-
-  const handleSave = async (subject) => {
-    setSavingSubject(subject);
-    setSavedSubject(null);
-    try {
-      const token = localStorage.getItem('token');
-      const draft = drafts[subject];
-      const res = await fetch(`/api/mcq/admin/subject-pricing/${encodeURIComponent(subject)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          price: Number(draft.price),
-          discountedPrice: Number(draft.discountedPrice) || 0,
-          useDiscount: draft.useDiscount
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to save price');
-      setSavedSubject(subject);
-      await fetchPricing();
-      setTimeout(() => setSavedSubject(null), 2000);
-    } catch (err) {
-      toast.error(err.message || 'Failed to save price.');
-    } finally {
-      setSavingSubject(null);
-    }
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="bg-accent-soft-bg border border-accent-soft-border rounded-2xl p-4 text-xs text-text-secondary">
-        Students buy access one subject at a time. Set one flat price per subject here — buying it unlocks every locked test in that subject, including ones you add later. Free tests (toggled per-test in "Create / Manage Tests") stay free regardless of this price.
-      </div>
-
-      {loading ? (
-        <p className="text-xs text-text-tertiary">Loading...</p>
-      ) : error ? (
-        <div className="p-3 bg-status-danger-bg border border-status-danger-text/30 rounded-xl text-status-danger-text text-xs font-semibold">{error}</div>
-      ) : subjects.length === 0 ? (
-        <p className="text-xs text-text-tertiary">No subjects with MCQ tests yet.</p>
-      ) : (
-        <div className="space-y-2">
-          {subjects.map((s) => {
-            const draft = drafts[s.subject] || { price: '', discountedPrice: '', useDiscount: false };
-            return (
-              <div key={s.subject} className="p-4 bg-sunken border border-border-default rounded-xl">
-                <div className="flex items-center justify-between gap-3 mb-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-text-primary truncate">{displaySubjectName(s.subject)}</p>
-                    <p className="text-[10px] text-text-tertiary mt-0.5 font-mono">{s.subject}</p>
-                  </div>
-                  {!s.configured && (
-                    <span className="flex-shrink-0 text-[9px] font-bold uppercase px-2 py-0.5 rounded bg-status-warning-bg border border-status-warning-text/30 text-status-warning-text">Not set</span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] text-text-tertiary font-bold">₹</span>
-                    <input
-                      type="number"
-                      min="0"
-                      value={draft.price}
-                      onChange={(e) => updateDraft(s.subject, 'price', e.target.value)}
-                      className="w-24 bg-page border border-border-default hover:border-text-tertiary focus:border-brand text-text-primary rounded-lg px-3 py-1.5 text-xs font-semibold transition-all"
-                    />
-                  </div>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input type="checkbox" checked={draft.useDiscount} onChange={(e) => updateDraft(s.subject, 'useDiscount', e.target.checked)} className="w-3.5 h-3.5 accent-brand cursor-pointer" />
-                    <span className="text-[10px] font-bold text-text-secondary">Discount</span>
-                  </label>
-                  {draft.useDiscount && (
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-text-tertiary font-bold">₹</span>
-                      <input
-                        type="number"
-                        min="0"
-                        placeholder="discounted"
-                        value={draft.discountedPrice}
-                        onChange={(e) => updateDraft(s.subject, 'discountedPrice', e.target.value)}
-                        className="w-24 bg-page border border-border-default hover:border-text-tertiary focus:border-brand text-text-primary rounded-lg px-3 py-1.5 text-xs font-semibold transition-all"
-                      />
-                    </div>
-                  )}
-                  <button
-                    onClick={() => handleSave(s.subject)}
-                    disabled={savingSubject === s.subject}
-                    className="ml-auto px-4 py-1.5 bg-brand hover:bg-brand-hover disabled:opacity-50 text-text-on-accent rounded-lg text-[10px] font-bold transition cursor-pointer"
-                  >
-                    {savingSubject === s.subject ? 'Saving...' : savedSubject === s.subject ? 'Saved ✓' : 'Save'}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function AdminMcqPurchasesTab() {
   const toast = useToast();
   const [requests, setRequests] = useState([]);
@@ -974,7 +840,7 @@ function AdminMcqPurchasesTab() {
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-text-secondary font-medium">{req.purchaseType === 'subject' ? 'Subject:' : 'Test:'}</span>
                     <span className="text-text-primary font-bold text-right truncate max-w-xs">
-                      {req.purchaseType === 'subject' ? `${displaySubjectName(req.subject)} (full subject)` : req.mcqTestTitle}
+                      {req.purchaseType === 'subject' ? `${displaySubjectName(req.subject)} — ${req.product === 'practice' ? PRODUCTS.practice.name : PRODUCTS.tests.name}` : req.mcqTestTitle}
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-xs">
@@ -1055,17 +921,20 @@ function AdminMcqPurchasesTab() {
 }
 
 const SUB_TABS = [
+  ['files', 'Word files', null],
+  ['bank', 'Question bank', null],
   ['manage', 'Create / Manage Tests', null],
-  ['upload', 'Upload Questions', null],
+  ['sectional', 'Kasauti tests', null],
+  ['upload', 'Upload Questions (old)', null],
   ['build', 'Build Questions', null],
   ['reports', 'Reported Questions', 'reports'],
   ['attempts', 'Student Attempts', null],
-  ['pricing', 'Subject Pricing', null],
+  ['pricing', 'Pricing', null],
   ['purchases', 'Purchase Requests', null]
 ];
 
 function AdminMcqDataInner() {
-  const [activeSubTab, setActiveSubTab] = useState('manage');
+  const [activeSubTab, setActiveSubTab] = useState('files');
   const [tests, setTests] = useState([]);
   const [loadingTests, setLoadingTests] = useState(true);
   const [pendingReports, setPendingReports] = useState(0);
@@ -1098,8 +967,8 @@ function AdminMcqDataInner() {
   return (
     <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-10 md:py-14">
       <div className="mb-8 border-b border-border-default pb-5">
-        <h1 className="text-2xl md:text-3xl font-display font-extrabold text-text-primary tracking-tight">MCQ Test Data</h1>
-        <p className="text-text-tertiary text-sm mt-1.5 font-medium">Create tests, upload questions, review student reports and manage attempts.</p>
+        <h1 className="text-2xl md:text-3xl font-display font-extrabold text-text-primary tracking-tight">MCQ: Abhyas &amp; Kasauti</h1>
+        <p className="text-text-tertiary text-sm mt-1.5 font-medium">Upload Word files, keep the question bank clean, build and publish tests, set prices, and handle reports.</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 mb-6" role="tablist" aria-label="MCQ admin sections">
@@ -1119,7 +988,13 @@ function AdminMcqDataInner() {
         ))}
       </div>
 
-      {activeSubTab === 'manage' ? (
+      {activeSubTab === 'files' ? (
+        <WordFilesTab refreshTests={refreshTests} />
+      ) : activeSubTab === 'bank' ? (
+        <QuestionBankTab />
+      ) : activeSubTab === 'sectional' ? (
+        <KasautiTestsTab refreshTests={refreshTests} />
+      ) : activeSubTab === 'manage' ? (
         <ManageTestsTab tests={tests} loadingTests={loadingTests} refreshTests={refreshTests} />
       ) : activeSubTab === 'upload' ? (
         <UploadQuestionsTab tests={tests} loadingTests={loadingTests} />
@@ -1130,7 +1005,7 @@ function AdminMcqDataInner() {
       ) : activeSubTab === 'attempts' ? (
         <AdminMcqAttempts tests={tests} />
       ) : activeSubTab === 'pricing' ? (
-        <SubjectPricingTab />
+        <ProductPricingTab />
       ) : (
         <AdminMcqPurchasesTab />
       )}

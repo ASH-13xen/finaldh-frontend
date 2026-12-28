@@ -6,9 +6,15 @@ import {
 import LoadingSpinner from '../components/LoadingSpinner';
 import Icon from '../components/mcq/Icon';
 import ReportModal from '../components/mcq/ReportModal';
-import { ActionButton, Card, Chip, ErrorBanner, ModeBadge, ToolButton } from '../components/mcq/ui';
+import { ActionButton, Card, Chip, ErrorBanner, MasteryBar, MasteryLegend, ModeBadge, ToolButton } from '../components/mcq/ui';
+import { AbhyasHelpers } from '../components/mcq/AbhyasTools';
 import { useToast } from '../components/Toast';
 import { mcq, errorMessage, formatDuration, formatDate } from '../lib/mcqApi';
+import QuestionBody, { ExplanationPanel, CommunityBars } from '../components/mcq/QuestionBody';
+import {
+  CutoffCard, PeersCard, SubtopicTable, BreakdownTable, StrategyCard, CommunityDifficultyCard,
+  TimeVsOthersCard, OptionHabitsCard, MistakeLogCard, TrendCard, MistakeTagPicker
+} from '../components/mcq/ResultExtras';
 
 const BUCKET_COLORS = { Weak: 'var(--color-status-danger-text)', Average: 'var(--color-status-warning-text)', Strong: 'var(--color-status-success-text)', 'Not Attempted': 'var(--color-text-tertiary)' };
 const PIE_COLORS = { Correct: 'var(--color-status-success-text)', Wrong: 'var(--color-status-danger-text)', Skipped: 'var(--color-text-tertiary)' };
@@ -57,7 +63,72 @@ function Disclosure({ title, subtitle, open, onToggle, children, id }) {
   );
 }
 
-function ReviewCard({ q, flagged, onFlag, onReport }) {
+const MASTERY_TONE = { Mastered: 'success', 'Getting there': 'info', Learning: 'warning', 'Not started': 'neutral' };
+const pctOf = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+
+// The report made for an Abhyas practice session: first time vs revision, what was mastered, every subtopic
+// touched and when the questions come back. (Marks, negative marking and exam strategy are left out.)
+function PracticeReport({ practice }) {
+  const { firstTime, revisionPlan, subtopics, masteredNow } = practice;
+  return (
+    <Card title="Your practice report" subtitle="How this session moved your preparation.">
+      <div className="flex flex-col gap-5">
+        {masteredNow.length > 0 && (
+          <div className="rounded-xl bg-status-success-bg border border-status-success-text/40 px-4 py-3 flex items-start gap-2.5">
+            <Icon name="star" className="w-5 h-5 text-status-success-text mt-0.5 shrink-0" />
+            <p className="text-sm text-text-primary"><b className="text-status-success-text">Mastered in this session:</b> {masteredNow.join(', ')}. These come back less often now; keep them right when they do.</p>
+          </div>
+        )}
+
+        {firstTime && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <StatCard label="First time" value={firstTime.first.count ? `${firstTime.first.correct}/${firstTime.first.count}` : '—'} sub={firstTime.first.count ? `${pctOf(firstTime.first.correct, firstTime.first.count)}% right on questions new to you` : 'no new questions in this session'} tone="brand" />
+            <StatCard label="Revision" value={firstTime.revision.count ? `${firstTime.revision.correct}/${firstTime.revision.count}` : '—'} sub={firstTime.revision.count ? `${pctOf(firstTime.revision.correct, firstTime.revision.count)}% right on questions you had seen before` : 'no revision questions this time'} tone={firstTime.revision.count && firstTime.revision.correct === firstTime.revision.count ? 'good' : undefined} />
+          </div>
+        )}
+
+        {subtopics.length > 0 && (
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-text-tertiary">Subtopics in this session, where they stand now</p>
+              <MasteryLegend />
+            </div>
+            <ul className="divide-y divide-border-subtle">
+              {subtopics.map((s) => (
+                <li key={`${s.topic}|${s.subtopic}`} className="py-2.5 grid grid-cols-1 sm:grid-cols-[1fr_14rem] gap-2 sm:items-center">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-text-primary truncate">{s.subtopic}</p>
+                    <p className="text-xs text-text-tertiary truncate">{s.topic} · {s.seen}/{s.questions} practised · {s.mastered} locked in{s.accuracy != null ? ` · ${s.accuracy}% right` : ''}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <MasteryBar seen={s.seen} mastered={s.mastered} total={s.questions} size="sm" />
+                    <Chip tone={MASTERY_TONE[s.level]} className="whitespace-nowrap">{s.level}</Chip>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {revisionPlan.length > 0 && (
+          <div>
+            <p className="text-xs font-extrabold uppercase tracking-wider text-text-tertiary mb-2">When these questions come back for revision</p>
+            <div className="flex flex-wrap gap-2">
+              {revisionPlan.map((b) => (
+                <span key={b.key} className="inline-flex items-center gap-2 rounded-xl border border-border-default bg-sunken px-3 py-2 text-sm">
+                  <Icon name="repeat" className="w-4 h-4 text-brand" /><b className="text-text-primary">{b.count}</b><span className="text-text-secondary">{b.label.toLowerCase()}</span>
+                </span>
+              ))}
+            </div>
+            <p className="text-xs text-text-tertiary mt-2">Wrong answers return tomorrow. Right ones return later each time you get them right again: that spacing is what makes them stick.</p>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function ReviewCard({ q, flagged, onFlag, onReport, onTagMistake, abhyas, subject, onNote, onSimpler, onStartSession }) {
   const status = q.isCorrect === true ? 'correct' : q.isCorrect === false ? 'wrong' : 'skipped';
   const [showExplanation, setShowExplanation] = useState(status !== 'correct'); // open by default where there is something to learn
   const frame = { correct: 'border-status-success-text/40', wrong: 'border-status-danger-text/40', skipped: 'border-border-default' }[status];
@@ -67,8 +138,8 @@ function ReviewCard({ q, flagged, onFlag, onReport }) {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-extrabold text-text-primary">Question {q.order}</span>
-          {status === 'correct' && <Chip tone="success"><Icon name="check" className="w-3 h-3" /> Correct +{q.marksAwarded}</Chip>}
-          {status === 'wrong' && <Chip tone="danger"><Icon name="x" className="w-3 h-3" /> Wrong {q.marksAwarded}</Chip>}
+          {status === 'correct' && <Chip tone="success"><Icon name="check" className="w-3 h-3" /> Correct{abhyas ? '' : ` +${q.marksAwarded}`}</Chip>}
+          {status === 'wrong' && <Chip tone="danger"><Icon name="x" className="w-3 h-3" /> Wrong{abhyas ? '' : ` ${q.marksAwarded}`}</Chip>}
           {status === 'skipped' && <Chip>Skipped</Chip>}
           <Chip>{q.difficulty}</Chip>
           <Chip><Icon name="clock" className="w-3 h-3" /> {formatDuration(q.timeSpentSeconds)}</Chip>
@@ -79,19 +150,21 @@ function ReviewCard({ q, flagged, onFlag, onReport }) {
         </div>
       </header>
 
-      <p className="text-base md:text-lg font-semibold text-text-primary leading-relaxed whitespace-pre-wrap">{q.questionText}</p>
+      <QuestionBody q={{ ...q, topic: q.tags?.[0]?.section, subtopic: q.tags?.[0]?.title }} size="md" showMeta />
 
       <div className="flex flex-col gap-2">
         {q.options.map((opt) => {
           const isCorrect = opt.label === q.correctOption;
           const isPick = opt.label === q.selectedOption;
-          let cls = 'border-border-default text-text-secondary';
+          const struck = !isCorrect && !isPick && (q.eliminated || []).includes(opt.label);
+          let cls = `border-border-default text-text-secondary ${struck ? 'opacity-60' : ''}`;
           if (isCorrect) cls = 'border-status-success-text/60 bg-status-success-bg text-text-primary';
           else if (isPick) cls = 'border-status-danger-text/60 bg-status-danger-bg text-text-primary';
           return (
             <div key={opt.label} className={`flex items-start gap-3 rounded-xl border-2 px-4 py-3 text-base leading-relaxed ${cls}`}>
               <span className={`shrink-0 w-7 h-7 rounded-full border-2 flex items-center justify-center text-xs font-extrabold ${isCorrect ? 'bg-status-success-text border-status-success-text text-white' : isPick ? 'bg-status-danger-text border-status-danger-text text-white' : 'border-border-default text-text-tertiary'}`}>{opt.label}</span>
-              <span className="flex-1 pt-0.5">{opt.text}</span>
+              <span className={`flex-1 pt-0.5 ${struck ? 'line-through decoration-2' : ''}`}>{opt.text}</span>
+              {struck && <span className="text-xs font-bold text-text-tertiary pt-1">struck out</span>}
               {isCorrect && <span className="text-xs font-extrabold uppercase text-status-success-text pt-1">Correct answer</span>}
               {isPick && !isCorrect && <span className="text-xs font-extrabold uppercase text-status-danger-text pt-1">Your answer</span>}
             </div>
@@ -105,24 +178,28 @@ function ReviewCard({ q, flagged, onFlag, onReport }) {
           {showExplanation ? 'Hide explanation' : 'Show explanation'}
         </button>
         {showExplanation && (
-          <div className="mt-2.5 rounded-xl bg-sunken border border-border-default px-5 py-4">
-            <p className="text-base text-text-secondary leading-relaxed whitespace-pre-wrap">{q.explanation || 'No explanation has been added for this question yet.'}</p>
+          <div className="mt-2.5 flex flex-col gap-3">
+            <CommunityBars community={q.community} options={q.options} correctOption={q.correctOption} selectedOption={q.selectedOption} />
+            <ExplanationPanel explanation={q.explanation} verified={q.verified} alsoAsked={q.alsoAsked} examSource={q.sourceLabel || q.examSource} />
+            {abhyas && (
+              <AbhyasHelpers
+                questionId={q.questionId} subject={subject} note={q.note} simpler={q.simpler}
+                onNote={(t) => onNote(q.questionId, t)} onSimpler={(t) => onSimpler(q.questionId, t)}
+                onStart={onStartSession} leaveNote={null}
+              />
+            )}
           </div>
         )}
+        {abhyas && !showExplanation && q.note && <p className="mt-2 text-xs text-text-tertiary flex items-center gap-1.5"><Icon name="notepad" className="w-3.5 h-3.5 text-brand" /> You have a note on this question.</p>}
       </div>
 
-      {(q.tags.length > 0 || q.examSource || q.questionType) && (
-        <div className="flex flex-wrap gap-1.5">
-          {q.tags.map((t, i) => <Chip key={i}>{t.section}</Chip>)}
-          {q.questionType && <Chip className="capitalize">{q.questionType}</Chip>}
-          {q.examSource && <Chip tone="brand">Appeared in: {q.examSource}</Chip>}
-        </div>
-      )}
+      {status === 'wrong' && <MistakeTagPicker value={q.mistakeTag} onChange={(tag) => onTagMistake(q, tag)} />}
+      {q.questionType && !q.format && <div className="flex flex-wrap gap-1.5"><Chip className="capitalize">{q.questionType}</Chip></div>}
     </article>
   );
 }
 
-export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracticeMistakes, onOpenFlagged }) {
+export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracticeMistakes, onOpenFlagged, onStartSession }) {
   const toast = useToast();
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -132,6 +209,9 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
   const [flagOverrides, setFlagOverrides] = useState({});
   const [reportTarget, setReportTarget] = useState(null);
   const [reportedIds, setReportedIds] = useState(() => new Set());
+  const [mistakeOverrides, setMistakeOverrides] = useState({});
+  const [noteOverrides, setNoteOverrides] = useState({});
+  const [simplerOverrides, setSimplerOverrides] = useState({});
   const reviewRef = useRef(null);
 
   const [reloadKey, setReloadKey] = useState(0);
@@ -154,8 +234,13 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
   const review = useMemo(() => (result?.questionReview || []).map((q) => ({
     ...q,
     flagged: flagOverrides[q.questionId] ?? q.flagged,
-    reported: q.reported || reportedIds.has(q.questionId)
-  })), [result, flagOverrides, reportedIds]);
+    reported: q.reported || reportedIds.has(q.questionId),
+    mistakeTag: q.order in mistakeOverrides ? mistakeOverrides[q.order] : q.mistakeTag,
+    note: q.questionId in noteOverrides ? noteOverrides[q.questionId] : q.note,
+    simpler: simplerOverrides[q.questionId] || q.simpler
+  })), [result, flagOverrides, reportedIds, mistakeOverrides, noteOverrides, simplerOverrides]);
+
+  const backLabel = ['bank', 'mastery'].includes(result?.source) ? 'Back to Abhyas' : 'Back to tests';
 
   if (loading) {
     return (
@@ -168,7 +253,7 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
     return (
       <div className="max-w-xl mx-auto px-4 py-16 flex flex-col gap-4">
         <ErrorBanner onRetry={retry}>{error || 'No result found.'}</ErrorBanner>
-        <ActionButton tone="secondary" icon="arrowLeft" onClick={onBack}>Back to tests</ActionButton>
+        <ActionButton tone="secondary" icon="arrowLeft" onClick={onBack}>{backLabel}</ActionButton>
       </div>
     );
   }
@@ -176,10 +261,14 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
   const {
     summary, topicBreakdown, weakTopics, difficultyBreakdown, questionTypeBreakdown, timeAnalysis, timeSlotBreakdown,
     quadrantAnalysis, negativeMarkingImpact, bonusInsights, confidenceBreakdown, confidenceImpact,
-    decisionIntelligenceIndex, narrativeInsights, personalizedInsights, rank, mode, source, isRanked, attempts
+    decisionIntelligenceIndex, narrativeInsights, personalizedInsights, rank, mode, source, isRanked, attempts,
+    subtopicBreakdown, communityDifficulty, attemptStrategy, formatBreakdown, sourceBreakdown, yearBreakdown,
+    timeVsCommunity, optionHabits, peers, cutoff, trend
   } = result;
 
   const practice = mode === 'practice';
+  // An Abhyas session: a practice report instead of marks, negative marking and exam strategy
+  const abhyas = !!result.practice;
   const attempted = summary.totalCorrect + summary.totalWrong;
   const total = review.length;
   const hasConfidenceData = confidenceBreakdown && (confidenceBreakdown.sure.total + confidenceBreakdown.elimination.total + confidenceBreakdown.guess.total) > 0;
@@ -224,6 +313,16 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
     reviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  // Abhyas: start a new session on some of this session's questions (mistakes, similar ones)
+  const practiseAgain = async (qs, label) => {
+    try {
+      const d = await mcq('/practice/start', { method: 'POST', body: { subject: result.subject, questionIds: qs.map((q) => q.questionId), label } });
+      onStartSession?.(d.attemptId);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
   const toggleFlag = async (q) => {
     const was = q.flagged;
     setFlagOverrides((prev) => ({ ...prev, [q.questionId]: !was }));
@@ -236,14 +335,33 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
     }
   };
 
+  const tagMistake = async (q, tag) => {
+    const before = q.mistakeTag;
+    setMistakeOverrides((prev) => ({ ...prev, [q.order]: tag }));
+    try {
+      await mcq(`/attempts/${attemptId}/responses/${q.order}/mistake`, { method: 'PATCH', body: { tag } });
+    } catch (err) {
+      setMistakeOverrides((prev) => ({ ...prev, [q.order]: before }));
+      toast.error(errorMessage(err));
+    }
+  };
+  // Mistake log counts follow the tagging done on this page.
+  const mistakeLog = { concept: 0, silly: 0, guess: 0, time: 0, misread: 0, untagged: 0 };
+  review.forEach((q) => { if (q.isCorrect === false) mistakeLog[q.mistakeTag && mistakeLog[q.mistakeTag] !== undefined ? q.mistakeTag : 'untagged'] += 1; });
+
+  const SECTION_KEYS = ['topics', 'sources', 'time', 'decisions', 'others', 'more'];
   const toggleSection = (key) => setAnalyticsOpen((prev) => ({ ...prev, [key]: !prev[key] }));
-  const allOpen = ['topics', 'time', 'decisions', 'more'].every((k) => analyticsOpen[k]);
+  const allOpen = SECTION_KEYS.every((k) => analyticsOpen[k]);
+  const goToQuestion = (order) => {
+    setReviewFilter('All');
+    setTimeout(() => document.getElementById(`review-q-${order}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  };
 
   return (
     <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 md:py-10 flex flex-col gap-6">
       <div>
         <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-bold text-text-secondary hover:text-brand mb-3 cursor-pointer">
-          <Icon name="arrowLeft" className="w-4 h-4" /> Back to tests
+          <Icon name="arrowLeft" className="w-4 h-4" /> {backLabel}
         </button>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
           <div>
@@ -251,7 +369,7 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
             <h1 className="text-3xl font-display font-extrabold text-text-primary tracking-tight">{result.testTitle}</h1>
             <p className="text-base text-text-secondary mt-1">Your results</p>
           </div>
-          <ActionButton tone="secondary" icon="chart" onClick={onViewHistory}>My progress</ActionButton>
+          <ActionButton tone="secondary" icon="chart" onClick={onViewHistory} className="shrink-0 whitespace-nowrap">My progress</ActionButton>
         </div>
       </div>
 
@@ -261,13 +379,15 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
           <div>
             <p className={`text-base font-bold mb-4 ${{ good: 'text-status-success-text', bad: 'text-status-danger-text', brand: 'text-brand', muted: 'text-text-tertiary' }[verdict.tone]}`}>{verdict.text}</p>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <StatCard label="Score" value={`${summary.totalMarksObtained}/${summary.totalMarks}`} tone="brand" />
+              {abhyas
+                ? <StatCard label="Right" value={`${summary.totalCorrect}/${total}`} sub={`${summary.totalWrong} wrong · ${summary.totalUnattempted} skipped`} tone="brand" />
+                : <StatCard label="Score" value={summary.totalMarksObtained} sub={`out of ${summary.totalMarks}`} tone="brand" />}
               <StatCard label="Accuracy" value={`${summary.accuracyPercent}%`} sub={`${summary.totalCorrect} of ${attempted} attempted`} tone={summary.accuracyPercent >= 50 ? 'good' : 'bad'} />
               <StatCard label="Time taken" value={formatDuration(summary.totalTimeSpentSeconds)} sub={practice ? 'no time limit' : `of ${summary.durationMinutes} min`} />
               {isRanked && rank?.value ? (
                 <StatCard label="Your rank" value={`#${rank.value}`} sub={`of ${rank.totalParticipants} · ahead of ${Math.round(rank.percentile)}%`} tone="brand" />
               ) : (
-                <StatCard label="Skipped" value={summary.totalUnattempted} sub={practice ? 'practice is not ranked' : 'left blank'} />
+                <StatCard label="Skipped" value={summary.totalUnattempted} sub="left blank" />
               )}
             </div>
           </div>
@@ -289,6 +409,15 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
         </div>
       </Card>
 
+      {(cutoff || peers) && (
+        <div className={`grid gap-4 ${cutoff && peers ? 'lg:grid-cols-2' : ''}`}>
+          {cutoff && <CutoffCard cutoff={cutoff} />}
+          {peers && <PeersCard peers={peers} rank={rank} topicBreakdown={topicBreakdown} />}
+        </div>
+      )}
+
+      {abhyas && <PracticeReport practice={result.practice} />}
+
       {/* 2. What to do next */}
       <Card title="What to do next" subtitle="The quickest ways to turn this result into improvement.">
         {weakTopics.length > 0 && (
@@ -299,9 +428,9 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
         )}
         <div className="flex flex-wrap gap-3">
           {summary.totalWrong > 0 && <ActionButton tone="primary" icon="eye" onClick={showMistakes}>Review my {summary.totalWrong} mistake{summary.totalWrong !== 1 ? 's' : ''}</ActionButton>}
-          {summary.totalWrong > 0 && <ActionButton tone="soft" icon="refresh" onClick={() => onPracticeMistakes(attemptId)} hint="Practise just the questions you got wrong — this does not use an attempt">Practise my mistakes</ActionButton>}
+          {summary.totalWrong > 0 && <ActionButton tone="soft" icon="refresh" onClick={() => (abhyas ? practiseAgain(review.filter((q) => q.isCorrect === false), 'Mistakes from this session') : onPracticeMistakes(attemptId))} hint="Practise just the questions you got wrong — this does not use an attempt">Practise my mistakes</ActionButton>}
           <ActionButton tone="secondary" icon="bookmark" onClick={onOpenFlagged}>My flagged questions</ActionButton>
-          <ActionButton tone="secondary" icon="layers" onClick={onBack}>Back to tests</ActionButton>
+          <ActionButton tone="secondary" icon="layers" onClick={onBack}>{backLabel}</ActionButton>
         </div>
         {attempts && (
           <p className="text-sm text-text-tertiary mt-4 leading-relaxed">
@@ -336,7 +465,15 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
         ) : (
           <div className="flex flex-col gap-4">
             {filteredReview.map((q) => (
-              <ReviewCard key={q.order} q={q} flagged={q.flagged} onFlag={() => toggleFlag(q)} onReport={() => setReportTarget(q)} />
+              <div key={q.order} id={`review-q-${q.order}`} className="scroll-mt-32">
+                <ReviewCard
+                  q={q} flagged={q.flagged} onFlag={() => toggleFlag(q)} onReport={() => setReportTarget(q)} onTagMistake={tagMistake}
+                  abhyas={abhyas} subject={result.subject}
+                  onNote={(id, t) => setNoteOverrides((o) => ({ ...o, [id]: t }))}
+                  onSimpler={(id, t) => setSimplerOverrides((o) => ({ ...o, [id]: t }))}
+                  onStartSession={onStartSession}
+                />
+              </div>
             ))}
           </div>
         )}
@@ -348,7 +485,7 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
           <h2 className="text-xl font-display font-extrabold text-text-primary">Detailed analytics</h2>
           <p className="text-sm text-text-tertiary mt-0.5">Charts and insights for going deeper. Open only what you need.</p>
         </div>
-        <ActionButton tone="ghost" size="sm" onClick={() => setAnalyticsOpen(allOpen ? {} : { topics: true, time: true, decisions: true, more: true })}>{allOpen ? 'Collapse all' : 'Expand all'}</ActionButton>
+        <ActionButton tone="ghost" size="sm" onClick={() => setAnalyticsOpen(allOpen ? {} : Object.fromEntries(SECTION_KEYS.map((k) => [k, true])))}>{allOpen ? 'Collapse all' : 'Expand all'}</ActionButton>
       </div>
 
       <Disclosure id="topics" title="Topics & difficulty" subtitle="Which subjects you are strong in, and how you handle easy vs hard questions." open={!!analyticsOpen.topics} onToggle={() => toggleSection('topics')}>
@@ -367,6 +504,11 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
             </ResponsiveContainer>
           </div>
         </Card>
+        {subtopicBreakdown?.length > 0 && (
+          <Card title="Subtopic drill-down" subtitle="The same result one level deeper, weakest first. Practise these in Abhyas.">
+            <SubtopicTable rows={subtopicBreakdown} />
+          </Card>
+        )}
         <Card title="Difficulty-wise accuracy" subtitle="Do you slip on easy questions, or struggle only with hard ones?">
           <div className="h-[240px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -380,7 +522,8 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
             </ResponsiveContainer>
           </div>
         </Card>
-        {questionTypeBreakdown && questionTypeBreakdown.length > 0 && (
+        {/* only meaningful for the older, hand-tagged questions (Word-file questions have no such tag) */}
+        {questionTypeBreakdown && questionTypeBreakdown.length > 0 && !review.every((q) => q.format) && (
           <Card title="Conceptual vs factual" subtitle="Is understanding or memorised recall the bigger gap?">
             <div className="grid grid-cols-2 gap-3">
               {questionTypeBreakdown.map((qt) => (
@@ -389,6 +532,13 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
             </div>
           </Card>
         )}
+      </Disclosure>
+
+      <Disclosure id="sources" title="Question types, exams & years" subtitle="Statement questions vs match-the-pairs, UPSC CSE vs other exams, old vs recent papers." open={!!analyticsOpen.sources} onToggle={() => toggleSection('sources')}>
+        {formatBreakdown?.length > 0 && <Card title="By question type" subtitle={abhyas ? 'Which UPSC question shapes you get wrong most.' : 'Which UPSC question shapes cost you marks.'}><BreakdownTable rows={formatBreakdown} labelKey="label" header="Type" /></Card>}
+        {sourceBreakdown?.length > 0 && <Card title="By exam" subtitle="Where each question was originally asked."><BreakdownTable rows={sourceBreakdown} labelKey="exam" header="Exam" /></Card>}
+        {yearBreakdown?.length > 0 && <Card title="By year" subtitle="Are older or recent papers harder for you?"><BreakdownTable rows={yearBreakdown} labelKey="years" header="Years" /></Card>}
+        {!formatBreakdown?.length && !sourceBreakdown?.length && !yearBreakdown?.length && <p className="text-sm text-text-tertiary">This test's questions were added before question types and sources were recorded.</p>}
       </Disclosure>
 
       <Disclosure id="time" title="Time & pace" subtitle="Where your time went, and whether speed affected accuracy." open={!!analyticsOpen.time} onToggle={() => toggleSection('time')}>
@@ -415,7 +565,8 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
             <div className="p-3.5 bg-status-danger-bg border border-status-danger-text/30 rounded-xl"><b className="text-status-danger-text">Time sinks: </b><span className="text-text-secondary">{timeAnalysis.timeSinkQuestions.length === 0 ? 'None' : timeAnalysis.timeSinkQuestions.map((o) => `Q${o}`).join(', ')}</span></div>
           </div>
         </Card>
-        {hasTimeSlotData && (
+        {timeVsCommunity?.available && <TimeVsOthersCard data={timeVsCommunity} onGo={goToQuestion} />}
+        {hasTimeSlotData && !abhyas && (
           <Card title="Performance over time" subtitle="Accuracy across the four quarters of the exam — spot fatigue or a slow start.">
             {narrativeInsights?.fatigueNote && <Note>{narrativeInsights.fatigueNote}</Note>}
             <div className="h-[240px]">
@@ -465,8 +616,9 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
         </Card>
       </Disclosure>
 
-      <Disclosure id="decisions" title="Decisions & risk" subtitle="Negative marking, and how well your confidence matched reality." open={!!analyticsOpen.decisions} onToggle={() => toggleSection('decisions')}>
-        <Card title="Negative marking impact" subtitle="What wrong answers cost you.">
+      <Disclosure id="decisions" title={abhyas ? 'Confidence' : 'Decisions & risk'} subtitle={abhyas ? 'How well your confidence matched what was right.' : 'Negative marking, and how well your confidence matched reality.'} open={!!analyticsOpen.decisions} onToggle={() => toggleSection('decisions')}>
+        {!abhyas && attemptStrategy && <StrategyCard strategy={attemptStrategy} />}
+        {!abhyas && <Card title="Negative marking impact" subtitle="What wrong answers cost you.">
           <p className="text-base text-text-secondary mb-4 leading-relaxed">
             You lost <b className="text-status-danger-text">{negativeMarkingImpact.marksLostToNegativeMarking} marks</b> to {negativeMarkingImpact.totalWrong} wrong answer(s). Skipping those instead would have scored <b className="text-status-success-text">{negativeMarkingImpact.scoreIfWrongWereSkipped}</b>.
           </p>
@@ -482,7 +634,7 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
             </ResponsiveContainer>
           </div>
           <p className="text-xs text-text-tertiary mt-2">“If skipped guessed” is a statistical projection of random guessing (25% chance with 4 options) — not a recommendation to guess.</p>
-        </Card>
+        </Card>}
 
         <Card title="Decision confidence" subtitle="How your self-rated confidence lined up with what was actually correct.">
           {hasConfidenceData ? (
@@ -492,7 +644,7 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
                 <StatCard label="Eliminated options" value={`${confidenceBreakdown.elimination.correct}/${confidenceBreakdown.elimination.total}`} />
                 <StatCard label="Just a guess" value={`${confidenceBreakdown.guess.correct}/${confidenceBreakdown.guess.total}`} />
               </div>
-              {confidenceImpact && confidenceImpact.elimination.count > 0 && (
+              {!abhyas && confidenceImpact && confidenceImpact.elimination.count > 0 && (
                 <div className="grid md:grid-cols-3 gap-3 mt-3">
                   {['sure', 'elimination', 'guess'].map((tag) => confidenceImpact[tag].count > 0 && (
                     <p key={tag} className="text-xs text-text-tertiary text-center">vs random guessing: <b className={confidenceImpact[tag].marksGainedVsRandomGuessing >= 0 ? 'text-status-success-text' : 'text-status-danger-text'}>{confidenceImpact[tag].marksGainedVsRandomGuessing >= 0 ? '+' : ''}{confidenceImpact[tag].marksGainedVsRandomGuessing} marks</b></p>
@@ -506,18 +658,27 @@ export default function McqAnalyzer({ attemptId, onBack, onViewHistory, onPracti
           )}
         </Card>
 
-        <Card title="Decision Intelligence Index" subtitle="A calibration score for how well your confidence and risk-taking matched reality.">
-          <div className="flex flex-col md:flex-row items-center gap-6">
-            <div className="text-center shrink-0">
-              <p className="text-5xl font-extrabold text-brand">{decisionIntelligenceIndex.score}</p>
-              <p className="text-xs text-text-tertiary font-bold uppercase mt-1">out of 100</p>
+        {!abhyas && (
+          <Card title="Decision Intelligence Index" subtitle="A calibration score for how well your confidence and risk-taking matched reality.">
+            <div className="flex flex-col md:flex-row items-center gap-6">
+              <div className="text-center shrink-0">
+                <p className="text-5xl font-extrabold text-brand">{decisionIntelligenceIndex.score}</p>
+                <p className="text-xs text-text-tertiary font-bold uppercase mt-1">out of 100</p>
+              </div>
+              <p className="text-base text-text-secondary leading-relaxed">{decisionIntelligenceIndex.insight}</p>
             </div>
-            <p className="text-base text-text-secondary leading-relaxed">{decisionIntelligenceIndex.insight}</p>
-          </div>
-        </Card>
+          </Card>
+        )}
       </Disclosure>
 
-      <Disclosure id="more" title="Personal insights" subtitle="Specific call-outs generated from this attempt." open={!!analyticsOpen.more} onToggle={() => toggleSection('more')}>
+      <Disclosure id="others" title="Compared with other students" subtitle="Questions most students got right that you missed, and the hard ones you cracked." open={!!analyticsOpen.others} onToggle={() => toggleSection('others')}>
+        <CommunityDifficultyCard data={communityDifficulty} onGo={goToQuestion} />
+        {optionHabits?.available && <OptionHabitsCard data={optionHabits} />}
+      </Disclosure>
+
+      <Disclosure id="more" title="Mistake log, trend & insights" subtitle={abhyas ? 'Why you got questions wrong (tag your mistakes in the review), your recent sessions, and call-outs.' : 'Why you lost marks (tag your mistakes in the review), your recent attempts, and call-outs.'} open={!!analyticsOpen.more} onToggle={() => toggleSection('more')}>
+        {summary.totalWrong > 0 && <MistakeLogCard log={mistakeLog} onTag={showMistakes} />}
+        {trend?.length > 1 && <TrendCard trend={trend} />}
         {personalizedInsights && personalizedInsights.length > 0 && (
           <ul className="space-y-2">
             {personalizedInsights.map((insight, i) => (

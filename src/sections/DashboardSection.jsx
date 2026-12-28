@@ -1,13 +1,15 @@
 import { useState, useEffect, Suspense } from 'react';
-import Navbar, { ADMIN_SIDEBAR_PAD } from '../components/Navbar';
+import Navbar, { SIDEBAR_PAD } from '../components/Navbar';
 import ErrorBoundary from '../components/ErrorBoundary';
 import StudentDashboard from './StudentDashboard';
 import LoadingSpinner from '../components/LoadingSpinner';
 import BuyCourses from './BuyCourses';
 import PaymentRejectionNotice from '../components/PaymentRejectionNotice';
 import ComingSoon from './ComingSoon';
-import { MCQ_SECTION_LIVE, INTERVIEW_SECTION_LIVE } from '../lib/features';
+import { productLive, INTERVIEW_SECTION_LIVE, newStudentLayout } from '../lib/features';
 import { lazyPage } from '../lib/lazyPage';
+import { productOfTab, PRODUCTS } from '../lib/mcqProducts';
+import { useFocusMode } from '../lib/focusMode';
 
 // Every other page loads only when it is opened, so a student's first download stays small.
 const DisplayPYQ = lazyPage(() => import('./DisplayPYQ'));
@@ -22,6 +24,7 @@ const AdminProgressBuilder = lazyPage(() => import('./AdminProgressBuilder'));
 const ProgressSection = lazyPage(() => import('./ProgressSection'));
 const AdminMcqData = lazyPage(() => import('./AdminMcqData'));
 const McqFlow = lazyPage(() => import('./McqFlow'));
+const StudentHome = lazyPage(() => import('./StudentHome'));
 const AdminView = lazyPage(() => import('./AdminView'));
 const AdminContactUsers = lazyPage(() => import('./AdminContactUsers'));
 const PrepFlow = lazyPage(() => import('../prep/PrepFlow'));
@@ -35,6 +38,9 @@ export default function DashboardSection({ user, onLogout, activeTab, setActiveT
   const [loadingSyllabus, setLoadingSyllabus] = useState(false);
   const [error, setError] = useState('');
   const [analysisCourseId, setAnalysisCourseId] = useState(null);
+  const focus = useFocusMode();
+  const newLayout = newStudentLayout(user);
+  const sideMenu = !focus && newLayout;
 
   const fetchSyllabus = async (silent = false) => {
     if (!silent) setLoadingSyllabus(true);
@@ -96,12 +102,18 @@ export default function DashboardSection({ user, onLogout, activeTab, setActiveT
       {!user.isAdmin && <PaymentRejectionNotice />}
 
       {/* Main Page Workspace Content */}
-      {/* Admins: room for the side menu (desktop). */}
-      <main className={`flex-grow ${user.isAdmin ? ADMIN_SIDEBAR_PAD : ''}`}>
+      {/* Room for the side menu (desktop/iPad) and the students' tab bar (phones); neither shows during a test. */}
+      <main className={`flex-grow ${sideMenu ? SIDEBAR_PAD : ''} ${sideMenu && !user.isAdmin ? 'pb-20 md:pb-0' : ''}`}>
       {/* key={activeTab} remounts the boundary on tab switch, so navigating away from a
           crashed section clears the error instead of leaving it stuck forever. */}
       <ErrorBoundary key={activeTab}>
       <Suspense fallback={<PageLoading />}>
+        {activeTab === 'home' && (
+          newLayout
+            ? <StudentHome user={user} setActiveTab={setActiveTab} />
+            : <StudentDashboard user={user} setActiveTab={setActiveTab} onUserUpdate={onUserUpdate} />
+        )}
+
         {activeTab === 'student' && (
           <StudentDashboard user={user} setActiveTab={setActiveTab} onUserUpdate={onUserUpdate} />
         )}
@@ -140,7 +152,7 @@ export default function DashboardSection({ user, onLogout, activeTab, setActiveT
         )}
 
         {activeTab === 'purchase_courses' && (
-          <PurchaseCourses user={user} />
+          <PurchaseCourses user={user} setActiveTab={setActiveTab} />
         )}
 
         {activeTab === 'admin_purchases' && (
@@ -167,10 +179,13 @@ export default function DashboardSection({ user, onLogout, activeTab, setActiveT
           <AdminProgressBuilder />
         )}
 
+        {/* Admins always see Abhyas and Kasauti (to set them up and check them); students once each is live. */}
         {activeTab?.startsWith('mcq_') && (
-          MCQ_SECTION_LIVE
-            ? <McqFlow user={user} />
-            : <ComingSoon title="MCQ Test Series" onBack={() => setActiveTab('student')} />
+          productLive(productOfTab(activeTab)) || user.isAdmin
+            ? <McqFlow key={productOfTab(activeTab)} user={user} product={productOfTab(activeTab)} setActiveTab={setActiveTab} />
+            : !newLayout
+              ? <ComingSoon title="MCQ Test Series" onBack={() => setActiveTab('student')} />
+              : <ComingSoon title={`${PRODUCTS[productOfTab(activeTab)].name} — ${PRODUCTS[productOfTab(activeTab)].tagline}`} onBack={() => setActiveTab('home')} />
         )}
 
         {activeTab === 'admin_mcq_data' && (

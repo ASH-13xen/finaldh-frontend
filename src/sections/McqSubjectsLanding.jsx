@@ -4,6 +4,8 @@ import Icon from '../components/mcq/Icon';
 import { ActionButton, Chip, EmptyState, ErrorBanner, ModeBadge, ProgressBar } from '../components/mcq/ui';
 import { mcq, errorMessage, formatClock } from '../lib/mcqApi';
 import { displaySubjectName, shortSubjectName, subjectGroup } from '../lib/mcqSubjects';
+import { PRODUCTS } from '../lib/mcqProducts';
+import ProductSwitch from '../components/mcq/ProductSwitch';
 
 const FILTERS = [
   { id: 'all', label: 'All subjects' },
@@ -15,8 +17,8 @@ const FILTERS = [
 
 const HOW_IT_WORKS = [
   { icon: 'layers', title: 'Pick a subject', text: 'Choose General Studies or your optional.' },
-  { icon: 'clock', title: 'Test or Practice', text: 'A timed test, or untimed practice with instant answers.' },
-  { icon: 'chart', title: 'Learn from the results', text: 'See weak topics, flag questions, and try again.' }
+  { icon: 'clock', title: 'Take a full paper', text: '100 questions in 2 hours, marked +2 / −0.66 like the real exam.' },
+  { icon: 'chart', title: 'Read your report', text: 'Rank, cut-off gap, weak subtopics, and how others did on each question.' }
 ];
 
 function timeLeft(serverDeadline) {
@@ -65,14 +67,14 @@ function SubjectCard({ s, onOpen }) {
           <ProgressBar value={s.testsAttempted} max={s.testCount} />
         </div>
         <span className="flex items-center gap-1.5 text-sm font-bold text-brand group-hover:gap-2.5 transition-all">
-          Open tests <Icon name="arrowRight" className="w-4 h-4" />
+          Open test series <Icon name="arrowRight" className="w-4 h-4" />
         </span>
       </div>
     </button>
   );
 }
 
-export default function McqSubjectsLanding({ onOpenSubject, onResume, onOpenFlagged, onOpenHistory, onHelp, onTour }) {
+export default function McqSubjectsLanding({ isAdmin, onOpenSubject, onResume, onOpenFlagged, onOpenHistory, onHelp, onTour, onSwitchProduct }) {
   const [subjects, setSubjects] = useState([]);
   const [overview, setOverview] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -126,14 +128,14 @@ export default function McqSubjectsLanding({ onOpenSubject, onResume, onOpenFlag
   const flaggedCount = overview?.flaggedCount || 0;
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-8 md:py-12 flex flex-col gap-8">
+    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-8 md:py-10 flex flex-col gap-8">
+      <ProductSwitch current="tests" onSwitch={onSwitchProduct} isAdmin={isAdmin} />
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-border-default pb-6">
         <div>
-          <h1 className="text-3xl md:text-4xl font-display font-extrabold text-text-primary tracking-tight">MCQ Practice &amp; Tests</h1>
-          <p className="text-base text-text-secondary mt-2 max-w-2xl leading-relaxed">
-            Pick a subject to take timed mock tests or practise question by question — and see exactly which topics need more work.
-          </p>
+          <p className="text-sm font-bold text-brand uppercase tracking-wider flex items-center gap-1.5"><Icon name={PRODUCTS.tests.icon} className="w-4 h-4" /> {PRODUCTS.tests.tagline}</p>
+          <h1 className="text-3xl md:text-4xl font-display font-extrabold text-text-primary tracking-tight mt-1">{PRODUCTS.tests.name}</h1>
+          <p className="text-base text-text-secondary mt-2 max-w-2xl leading-relaxed">{PRODUCTS.tests.blurb}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ActionButton icon="bookmark" tone="secondary" onClick={onOpenFlagged} hint="Questions you bookmarked to revisit">
@@ -220,7 +222,7 @@ export default function McqSubjectsLanding({ onOpenSubject, onResume, onOpenFlag
       {/* Subjects */}
       <section aria-label="Subjects" className="flex flex-col gap-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <h2 className="text-lg font-extrabold text-text-primary">Choose a subject</h2>
+          <h2 className="text-lg font-extrabold text-text-primary">Choose a subject's test series</h2>
           <label className="relative md:w-72">
             <span className="sr-only">Search subjects</span>
             <Icon name="search" className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-text-tertiary" />
@@ -248,7 +250,7 @@ export default function McqSubjectsLanding({ onOpenSubject, onResume, onOpenFlag
         </div>
 
         {!error && subjects.length === 0 ? (
-          <EmptyState icon="layers" title="No tests have been published yet">Check back soon — new MCQ tests are added regularly.</EmptyState>
+          <EmptyState icon="layers" title="No test series published yet">Check back soon. Meanwhile, practise topic by topic in {PRODUCTS.practice.name}.</EmptyState>
         ) : visible.length === 0 ? (
           <EmptyState icon="search" title="No subjects match" action={<ActionButton tone="secondary" onClick={() => { setQuery(''); setFilter('all'); }}>Clear filters</ActionButton>}>
             Try a different search or filter.

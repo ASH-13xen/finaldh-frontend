@@ -3,6 +3,7 @@
 // file exists purely to validate a URL hash against known tabs before trusting it.
 const KNOWN_TABS = [
   'login',
+  'home',
   'student',
   'updater',
   'uploader',

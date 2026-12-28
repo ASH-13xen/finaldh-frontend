@@ -3,12 +3,13 @@ import Icon from './Icon';
 import { ActionButton, Modal } from './ui';
 
 import { markTourSeen } from '../../lib/mcqTour';
+import { PRODUCTS } from '../../lib/mcqProducts';
 
 const STEPS = [
   {
     icon: 'layers',
-    title: 'Welcome to MCQ Practice',
-    body: 'Pick a subject, choose a test, and get detailed feedback on where you are strong and where you need work. This 30-second tour explains how it works.'
+    title: `Welcome to ${PRODUCTS.tests.name}`,
+    body: `${PRODUCTS.tests.name} is the test series: full UPSC-style papers (100 questions, 2 hours, +2 / −0.66) with a detailed report afterwards. For topic-by-topic practice, use ${PRODUCTS.practice.name}. This 30-second tour explains how tests work.`
   },
   {
     icon: 'clock',
@@ -75,6 +76,7 @@ export function WelcomeTour({ onClose }) {
 
 const SHORTCUTS = [
   ['A B C D  or  1 2 3 4', 'Choose an option'],
+  ['Shift + A B C D', 'Strike an option out (again to bring it back)'],
   ['←  →', 'Previous / next question'],
   ['Enter', 'Save & next  (Practice: check answer)'],
   ['M', 'Mark for review'],
@@ -84,10 +86,19 @@ const SHORTCUTS = [
 
 export function HelpModal({ onClose, onReplayTour }) {
   return (
-    <Modal title="How MCQ Practice works" onClose={onClose} width="max-w-2xl" footer={<ActionButton tone="primary" onClick={onClose}>Close</ActionButton>}>
+    <Modal title={`How ${PRODUCTS.practice.name} and ${PRODUCTS.tests.name} work`} onClose={onClose} width="max-w-2xl" footer={<ActionButton tone="primary" onClick={onClose}>Close</ActionButton>}>
       <div className="space-y-6 pb-4 text-sm text-text-secondary leading-relaxed">
         <section>
-          <h3 className="font-extrabold text-text-primary text-base mb-2">Test mode vs Practice mode</h3>
+          <h3 className="font-extrabold text-text-primary text-base mb-2">Which one should I use?</h3>
+          <ul className="space-y-1.5 list-disc pl-5">
+            <li><b className="text-text-primary">{PRODUCTS.practice.name}</b>: {PRODUCTS.practice.tagline.toLowerCase()}. Pick a topic or subtopic, answer, and see the explanation and how others answered straight away. Unlimited, no attempts counted. Wrong answers come back for revision.</li>
+            <li><b className="text-text-primary">{PRODUCTS.tests.name}</b>: {PRODUCTS.tests.tagline.toLowerCase()}. Timed papers marked like the real exam, ranked, with a full report. Each test has a limited number of attempts (below).</li>
+          </ul>
+          <p className="mt-2">{PRODUCTS.practice.name} and {PRODUCTS.tests.name} are bought separately, one subject at a time. {PRODUCTS.tests.name} has its own questions, so you meet them fresh in a test.</p>
+        </section>
+
+        <section>
+          <h3 className="font-extrabold text-text-primary text-base mb-2">{PRODUCTS.tests.name}: Test mode vs Practice mode</h3>
           <div className="overflow-x-auto rounded-xl border border-border-default">
             <table className="w-full text-left">
               <thead className="bg-sunken text-text-primary text-xs uppercase tracking-wide">

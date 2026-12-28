@@ -7,6 +7,8 @@ import SamplePreviewSection from "../components/courses/SamplePreviewSection";
 import InterviewStagePanel from "../components/courses/InterviewStagePanel";
 import CourseCategoryNav from "../components/courses/CourseCategoryNav";
 import ExamStageToggle from "../components/courses/ExamStageToggle";
+import McqSubjectsStore from "../components/courses/McqSubjectsStore";
+import { ABHYAS_LIVE, KASAUTI_LIVE } from "../lib/features";
 import {
   CAC_FEATURES,
   PRELIMS_FEATURES,
@@ -146,7 +148,8 @@ export default function BuyCourses({ onRedirectToLogin }) {
           )}
         </InterviewStagePanel>
       ) : examStageView === "Prelims" ? (
-        prelims.length === 0 ? (
+        <>
+        {prelims.length === 0 ? (
           <div className="py-16 text-center border border-dashed border-border-default rounded-2xl bg-surface-raised">
             <p className="text-sm text-text-secondary font-semibold">
               No Prelims courses are available yet.
@@ -167,7 +170,9 @@ export default function BuyCourses({ onRedirectToLogin }) {
               subtitle="Everything you need for Prelims, compiled into one master file."
             />
           ))
-        )
+        )}
+        {(ABHYAS_LIVE || KASAUTI_LIVE) && <McqSubjectsStore guest onLogin={onRedirectToLogin} />}
+        </>
       ) : (
         <>
           <CourseCategoryNav

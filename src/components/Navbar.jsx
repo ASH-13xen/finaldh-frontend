@@ -2,7 +2,10 @@ import { useState, useEffect, useRef } from 'react';
 import { gsap, prefersReducedMotion } from '../lib/gsapSetup';
 import { useTheme } from '../contexts/ThemeContext';
 import InboxBell from './InboxBell';
-import { MCQ_SECTION_LIVE, INTERVIEW_SECTION_LIVE } from '../lib/features';
+import { ABHYAS_LIVE, KASAUTI_LIVE, INTERVIEW_SECTION_LIVE, newStudentLayout } from '../lib/features';
+import { PRODUCTS } from '../lib/mcqProducts';
+import { useFocusMode } from '../lib/focusMode';
+import Icon from './mcq/Icon';
 
 const buttonClass = (active) =>
   `text-[9px] sm:text-xs font-sans font-semibold px-1.5 py-0.5 sm:px-3 sm:py-1.5 rounded-md md:rounded-lg transition-all duration-200 cursor-pointer whitespace-nowrap ${
@@ -14,49 +17,29 @@ const sideButtonClass = (active) =>
   `w-full text-left text-[13px] font-sans font-semibold px-3 py-2 rounded-lg transition-colors duration-150 cursor-pointer flex items-center ${
     active ? 'bg-brand text-text-on-accent shadow-sm' : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised'
   }`;
-// Admins: the side menu is this wide (DashboardSection leaves room for it).
-export const ADMIN_SIDEBAR_PAD = 'md:pl-56';
+// Everyone signed in gets the side menu on desktop/iPad; it is this wide (DashboardSection leaves room).
+export const ADMIN_SIDEBAR_PAD = 'md:pl-60';
+export const SIDEBAR_PAD = ADMIN_SIDEBAR_PAD;
+
+const soonChip = (
+  <span className="ml-1.5 inline-flex items-center px-1.5 rounded-full bg-accent-soft-bg border border-accent-soft-border text-brand text-[9px] font-extrabold uppercase tracking-wider align-middle">Soon</span>
+);
 
 const mobileButtonClass = (active) =>
   `w-full text-left font-sans font-semibold px-4 py-3 rounded-xl transition-all duration-200 cursor-pointer flex items-center justify-between border ${
     active ? 'bg-brand text-text-on-accent border-brand shadow-sm' : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised border-border-default'
   }`;
 
-const getNavLinks = (user, pendingReports = 0, pendingDafs = 0) => {
-  if (!user) return [];
-
+// Students' links in the layout they had before the Abhyas/Kasauti work (see NEW_STUDENT_LAYOUT): in the top bar,
+// with the MCQ section marked "Soon".
+const smallChip = 'ml-1 sm:ml-1.5 inline-flex items-center px-1 sm:px-1.5 rounded-full bg-accent-soft-bg border border-accent-soft-border text-brand text-[7px] sm:text-[9px] font-extrabold uppercase tracking-wider align-middle';
+const previousStudentLinks = () => {
   const links = [
-    {
-      key: 'student',
-      target: 'student',
-      match: (t) => t === 'student',
-      label: <><span className="hidden sm:inline">Student's </span>Dashboard</>
-    },
-    {
-      key: 'progress',
-      target: 'progress',
-      match: (t) => t === 'progress',
-      label: 'Progress'
-    },
-    {
-      key: 'mcq',
-      target: 'mcq_tests',
-      match: (t) => t?.startsWith('mcq_'),
-      label: (
-        <>
-          MCQ Tests
-          {!MCQ_SECTION_LIVE && (
-            <span className="ml-1 sm:ml-1.5 inline-flex items-center px-1 sm:px-1.5 rounded-full bg-accent-soft-bg border border-accent-soft-border text-brand text-[7px] sm:text-[9px] font-extrabold uppercase tracking-wider align-middle">
-              Soon
-            </span>
-          )}
-        </>
-      )
-    }
+    { key: 'student', target: 'student', match: (t) => t === 'student', label: <><span className="hidden sm:inline">Student's </span>Dashboard</> },
+    { key: 'progress', target: 'progress', match: (t) => t === 'progress', label: 'Progress' },
+    { key: 'mcq', target: 'mcq_tests', match: (t) => t?.startsWith('mcq_'), label: <>MCQ Tests<span className={smallChip}>Soon</span></> }
   ];
-
-  // Mock Interview: admins only until INTERVIEW_SECTION_LIVE.
-  if (INTERVIEW_SECTION_LIVE || user.isAdmin) {
+  if (INTERVIEW_SECTION_LIVE) {
     links.push({
       key: 'interview',
       target: 'interview_home',
@@ -64,14 +47,47 @@ const getNavLinks = (user, pendingReports = 0, pendingDafs = 0) => {
       label: (
         <>
           Abhivyakti
-          <span className="ml-1 sm:ml-1.5 inline-flex items-center px-1 sm:px-1.5 rounded-full bg-accent-soft-bg border border-accent-soft-border text-brand text-[7px] sm:text-[9px] font-extrabold uppercase tracking-wider align-middle">
-            Interview
-          </span>
+          <span className={smallChip}>Interview</span>
+          <svg viewBox="0 0 24 24" aria-label="opens in a new window" className="inline-block ml-1 w-3 h-3 -mt-0.5 opacity-70" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
+        </>
+      )
+    });
+  }
+  links.push({ key: 'purchase', target: 'purchase_courses', match: (t) => t === 'purchase_courses', label: <><span className="hidden sm:inline">Purchase </span>Courses</> });
+  return links;
+};
+
+const getNavLinks = (user, pendingReports = 0, pendingDafs = 0) => {
+  if (!user) return [];
+  if (!newStudentLayout(user)) return previousStudentLinks();
+
+  // The student side: one entry per product, with a line saying what it is for, so it is always clear
+  // which part of the site does what (the client's "students don't know which course to use how").
+  const abhyasSoon = !ABHYAS_LIVE && !user.isAdmin;
+  const kasautiSoon = !KASAUTI_LIVE && !user.isAdmin;
+  const links = [
+    { key: 'home', group: 'Start', target: 'home', match: (t) => t === 'home', icon: 'home', text: 'Home', sub: 'Everything in one place' },
+    { key: 'student', group: 'Study', target: 'student', match: (t) => t === 'student', icon: 'book', text: 'My PDF Courses', short: 'Courses', sub: 'Notes, downloads, syllabus' },
+    { key: 'progress', group: 'Study', target: 'progress', match: (t) => t === 'progress', icon: 'activity', text: 'Progress Tracker', short: 'Progress', sub: 'Mark topics done' },
+    { key: 'abhyas', group: 'Practise & test', target: PRODUCTS.practice.tab, match: (t) => t === PRODUCTS.practice.tab, icon: PRODUCTS.practice.icon, text: PRODUCTS.practice.name, sub: PRODUCTS.practice.tagline, badge: abhyasSoon ? soonChip : null },
+    { key: 'mcq', group: 'Practise & test', target: PRODUCTS.tests.tab, match: (t) => t?.startsWith('mcq_') && t !== PRODUCTS.practice.tab, icon: PRODUCTS.tests.icon, text: PRODUCTS.tests.name, sub: PRODUCTS.tests.tagline, badge: kasautiSoon ? soonChip : null }
+  ];
+
+  // Mock Interview: admins only until INTERVIEW_SECTION_LIVE.
+  if (INTERVIEW_SECTION_LIVE || user.isAdmin) {
+    links.push({
+      key: 'interview',
+      group: 'Interview',
+      target: 'interview_home',
+      match: (t) => t?.startsWith('interview_'),
+      icon: 'mic',
+      text: 'Abhivyakti',
+      sub: 'Interview prep · opens in a new tab',
+      badge: (
+        <>
           <svg viewBox="0 0 24 24" aria-label="opens in a new window" className="inline-block ml-1 w-3 h-3 -mt-0.5 opacity-70" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
           {!INTERVIEW_SECTION_LIVE && (
-            <span className="ml-1 sm:ml-1.5 inline-flex items-center px-1 sm:px-1.5 rounded-full bg-accent-soft-bg border border-accent-soft-border text-brand text-[7px] sm:text-[9px] font-extrabold uppercase tracking-wider align-middle">
-              Admins
-            </span>
+            <span className="ml-1.5 inline-flex items-center px-1.5 rounded-full bg-accent-soft-bg border border-accent-soft-border text-brand text-[9px] font-extrabold uppercase tracking-wider align-middle">Admins</span>
           )}
         </>
       )
@@ -79,13 +95,9 @@ const getNavLinks = (user, pendingReports = 0, pendingDafs = 0) => {
   }
 
   if (!user.isAdmin) {
-    links.push({
-      key: 'purchase',
-      target: 'purchase_courses',
-      match: (t) => t === 'purchase_courses',
-      label: <><span className="hidden sm:inline">Purchase </span>Courses</>
-    });
+    links.push({ key: 'purchase', group: 'Account', target: 'purchase_courses', match: (t) => t === 'purchase_courses', icon: 'award', text: 'Buy & Plans', short: 'Buy', sub: KASAUTI_LIVE ? 'PDF courses, Abhyas, Kasauti' : 'PDF courses, Abhyas' });
   }
+  for (const l of links) l.label = <>{l.text}{l.badge}</>;
 
   if (user.isAdmin) {
     links.push(
@@ -278,7 +290,7 @@ export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
   // Clicking the section you are already in returns to its start (the MCQ area is several screens deep
   // and otherwise ignores a click on its own nav link).
   const goToLink = (link) => {
-    if (link.key === 'mcq' && link.key === activeKey) window.dispatchEvent(new CustomEvent('mcq:home'));
+    if ((link.key === 'mcq' || link.key === 'abhyas') && link.key === activeKey) window.dispatchEvent(new CustomEvent('mcq:home'));
     // Interview Prep opens in its own window; if the browser blocks that, it opens here instead.
     if (link.key === 'interview') {
       const win = window.open(`${window.location.pathname}${window.location.search}#${link.target}`, '_blank');
@@ -317,15 +329,27 @@ export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
   const handleLogoClick = () => {
     setMobileMenuOpen(false);
     if (user) {
-      setActiveTab(user.isAdmin ? 'manage_courses' : 'student');
+      setActiveTab(user.isAdmin ? 'manage_courses' : newStudentLayout(user) ? 'home' : 'student');
     } else {
       setActiveTab('login');
     }
   };
 
-  const sideGroups = user?.isAdmin
-    ? [['Student side', links.filter((l) => !l.admin)], ['Admin', links.filter((l) => l.admin)]]
-    : [];
+  const focus = useFocusMode();
+  const newLayout = newStudentLayout(user);
+  const studentLinks = links.filter((l) => !l.admin);
+  const groupsOf = (items) => items.reduce((acc, l) => {
+    const g = acc.find(([name]) => name === l.group);
+    if (g) g[1].push(l); else acc.push([l.group, [l]]);
+    return acc;
+  }, []);
+  const sideGroups = !user || focus || !newLayout
+    ? []
+    : user.isAdmin
+      ? [['Student side', studentLinks], ['Admin', links.filter((l) => l.admin)]]
+      : groupsOf(studentLinks);
+  // Phones: the five places students use most, always one tap away at the bottom of the screen
+  const tabBar = user && !user.isAdmin && !focus && newLayout ? ['home', 'student', 'abhyas', 'mcq', 'interview'].map((k) => links.find((l) => l.key === k)).filter(Boolean) : [];
 
   return (
     <>
@@ -340,8 +364,8 @@ export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
 
         {/* Navigation Links - Desktop Only */}
         {user && (
-          // Students: the links in the bar. Admins have too many for one row: theirs are in the side menu.
-          <div className={`${user.isAdmin ? 'hidden' : 'hidden md:flex'} items-center gap-2 border-l border-border-default pl-6 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
+          // The previous student layout: the links in the bar. The new layout has them in the side menu.
+          <div className={`${newLayout ? 'hidden' : 'hidden md:flex'} items-center gap-2 border-l border-border-default pl-6 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}>
             {links.map((link) => (
               <button
                 key={link.key}
@@ -412,7 +436,13 @@ export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
                       }}
                       className={mobileButtonClass(link.key === activeKey)}
                     >
-                      <span>{link.label}</span>
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        {link.icon && <Icon name={link.icon} className="w-4 h-4 shrink-0" />}
+                        <span className="min-w-0">
+                          <span className="block text-sm">{link.label}</span>
+                          {link.sub && !link.admin && <span className={`block text-[11px] font-medium ${link.key === activeKey ? 'opacity-80' : 'text-text-tertiary'}`}>{link.sub}</span>}
+                        </span>
+                      </span>
                       {link.key === activeKey && (
                         <span className="w-1.5 h-1.5 rounded-full bg-text-on-accent animate-pulse"></span>
                       )}
@@ -458,29 +488,54 @@ export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
       </div>
     </nav>
 
-    {/* Admins on desktop: every link in a side menu under the bar, all visible at once. */}
+    {/* Desktop / iPad: every link in a side menu under the bar, all visible at once. */}
     {sideGroups.length > 0 && (
       <aside
-        className="hidden md:flex fixed left-0 z-40 w-56 flex-col bg-surface border-r border-border-default overflow-y-auto"
+        className="hidden md:flex fixed left-0 z-40 w-60 flex-col bg-surface border-r border-border-default overflow-y-auto"
         style={{ top: 'var(--nav-h, 69px)', height: 'calc(100vh - var(--nav-h, 69px))' }}
-        aria-label="Admin menu"
+        aria-label={user?.isAdmin ? 'Admin menu' : 'Main menu'}
       >
-        <div className="p-3 flex flex-col gap-5">
-          <AdminAiAlert alert={aiAlert} onOpen={() => setActiveTab('admin_daf')} />
+        <div className="p-3 flex flex-col gap-4">
+          {user?.isAdmin && <AdminAiAlert alert={aiAlert} onOpen={() => setActiveTab('admin_daf')} />}
           {sideGroups.map(([title, items]) => (
             <div key={title}>
               <p className="px-3 mb-1.5 text-[10px] font-sans font-extrabold uppercase tracking-wider text-text-tertiary">{title}</p>
               <div className="flex flex-col gap-0.5">
-                {items.map((link) => (
-                  <button key={link.key} type="button" onClick={() => goToLink(link)} className={sideButtonClass(link.key === activeKey)} aria-current={link.key === activeKey ? 'page' : undefined}>
-                    <span className="min-w-0">{link.label}</span>
-                  </button>
-                ))}
+                {items.map((link) => {
+                  const active = link.key === activeKey;
+                  return (
+                    <button key={link.key} type="button" onClick={() => goToLink(link)} className={sideButtonClass(active)} aria-current={active ? 'page' : undefined}>
+                      {link.icon && <Icon name={link.icon} className="w-4 h-4 shrink-0 mr-2.5" />}
+                      <span className="min-w-0">
+                        <span className="block">{link.label}</span>
+                        {link.sub && !link.admin && !user?.isAdmin && <span className={`block text-[11px] font-medium leading-snug ${active ? 'opacity-85' : 'text-text-tertiary'}`}>{link.sub}</span>}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ))}
         </div>
       </aside>
+    )}
+
+    {/* Phones: bottom tab bar */}
+    {tabBar.length > 0 && (
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-surface/95 backdrop-blur border-t border-border-default pb-[env(safe-area-inset-bottom)]" aria-label="Main sections">
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${tabBar.length}, minmax(0, 1fr))` }}>
+          {tabBar.map((link) => {
+            const active = link.key === activeKey;
+            return (
+              <button key={link.key} type="button" onClick={() => goToLink(link)} aria-current={active ? 'page' : undefined}
+                className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-bold cursor-pointer ${active ? 'text-brand' : 'text-text-tertiary'}`}>
+                <span className={`flex items-center justify-center w-10 h-7 rounded-full ${active ? 'bg-accent-soft-bg' : ''}`}><Icon name={link.icon} className="w-[18px] h-[18px]" /></span>
+                <span className="truncate max-w-full px-1">{link.short || link.text}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     )}
     </>
   );

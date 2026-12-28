@@ -5,13 +5,22 @@ import Icon from '../components/mcq/Icon';
 import { ActionButton, AttemptDots, Chip, EmptyState, ErrorBanner, ModeBadge } from '../components/mcq/ui';
 import { mcq, errorMessage, formatDate } from '../lib/mcqApi';
 import { displaySubjectName } from '../lib/mcqSubjects';
+import { PRODUCTS, subjectCheckoutTitle, subjectTelegramMessage, UNLOCK_LINE, requestIsFor } from '../lib/mcqProducts';
+
+const KIND_CHIP = {
+  full: { label: 'Full test', tone: 'brand' },
+  sectional: { label: 'Sectional', tone: 'info' }
+};
+const perWrong = (t) => Math.round((t.marksPerQuestion || 2) * t.negativeMarkingRatio * 100) / 100;
 
 const FILTERS = [
   { id: 'all', label: 'All tests' },
   { id: 'new', label: 'Not started' },
   { id: 'progress', label: 'In progress' },
   { id: 'done', label: 'Completed' },
-  { id: 'free', label: 'Free' }
+  { id: 'free', label: 'Free' },
+  { id: 'full', label: 'Full tests', kind: true },
+  { id: 'sectional', label: 'Sectional', kind: true }
 ];
 
 const stateOf = (t) => {
@@ -38,7 +47,10 @@ function TestCard({ test, onStart, onResume, onReview, onUnlock }) {
   return (
     <article className={`bg-surface border rounded-2xl p-5 flex flex-col gap-4 transition-all ${locked ? 'border-border-default opacity-80' : 'border-border-default hover:border-brand/60 hover:shadow-md'}`}>
       <div className="flex items-start justify-between gap-3">
-        <h3 className="font-display font-extrabold text-lg text-text-primary leading-snug">{test.title}</h3>
+        <div className="min-w-0">
+          {KIND_CHIP[test.kind] && <Chip tone={KIND_CHIP[test.kind].tone} className="mb-1.5">{KIND_CHIP[test.kind].label}</Chip>}
+          <h3 className="font-display font-extrabold text-lg text-text-primary leading-snug">{test.title}</h3>
+        </div>
         <div className="shrink-0">{statusChip}</div>
       </div>
 
@@ -48,7 +60,8 @@ function TestCard({ test, onStart, onResume, onReview, onUnlock }) {
         <Chip><Icon name="clock" className="w-3 h-3" /> {test.durationMinutes} min</Chip>
         <Chip><Icon name="list" className="w-3 h-3" /> {test.questionCount} questions</Chip>
         <Chip>{test.totalMarks} marks</Chip>
-        {test.negativeMarkingRatio > 0 && <Chip tone="danger">−{test.negativeMarkingRatio} per wrong</Chip>}
+        {test.negativeMarkingRatio > 0 && <Chip tone="danger">−{perWrong(test)} per wrong</Chip>}
+        {test.expectedCutoff != null && <Chip tone="warning">Cut-off ~{test.expectedCutoff}</Chip>}
         {!test.requiresPurchase && <Chip tone="success">Free</Chip>}
       </div>
 
@@ -152,14 +165,16 @@ export default function McqTestList({ subject, user, onBack, onStart, onResume, 
   const reload = () => { setLoading(true); setError(''); setReloadKey((k) => k + 1); };
 
   const name = displaySubjectName(subject);
-  const subjectPending = purchaseRequests.find((r) => r.purchaseType === 'subject' && r.subject === subject && r.status === 'pending');
-  const subjectRejected = purchaseRequests.find((r) => r.purchaseType === 'subject' && r.subject === subject && r.status === 'rejected');
+  const subjectPending = purchaseRequests.find((r) => r.purchaseType === 'subject' && requestIsFor(r, 'tests') && r.subject === subject && r.status === 'pending');
+  const subjectRejected = purchaseRequests.find((r) => r.purchaseType === 'subject' && requestIsFor(r, 'tests') && r.subject === subject && r.status === 'rejected');
   const subjectPrice = subjectAccess?.useDiscount ? subjectAccess.discountedPrice : subjectAccess?.price;
   const pricingConfigured = subjectAccess?.price !== null && subjectAccess?.price !== undefined;
 
   const counts = useMemo(() => {
-    const c = { all: tests.length, new: 0, progress: 0, done: 0, free: 0 };
+    const c = { all: tests.length, new: 0, progress: 0, done: 0, free: 0, full: 0, sectional: 0 };
     tests.forEach((t) => {
+      if (t.kind === 'full') c.full += 1;
+      if (t.kind === 'sectional') c.sectional += 1;
       const s = stateOf(t);
       if (s === 'new') c.new += 1;
       if (s === 'progress') c.progress += 1;
@@ -172,6 +187,7 @@ export default function McqTestList({ subject, user, onBack, onStart, onResume, 
   const shown = tests.filter((t) => {
     if (filter === 'all') return true;
     if (filter === 'free') return !t.requiresPurchase;
+    if (filter === 'full' || filter === 'sectional') return t.kind === filter;
     return stateOf(t) === filter;
   });
 
@@ -192,10 +208,11 @@ export default function McqTestList({ subject, user, onBack, onStart, onResume, 
     <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-8 md:py-12 flex flex-col gap-6">
       <div>
         <button onClick={onBack} className="inline-flex items-center gap-1.5 text-sm font-bold text-text-secondary hover:text-brand mb-3 cursor-pointer">
-          <Icon name="arrowLeft" className="w-4 h-4" /> All subjects
+          <Icon name="arrowLeft" className="w-4 h-4" /> {PRODUCTS.tests.name} · all subjects
         </button>
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-border-default pb-5">
           <div>
+            <p className="text-xs font-extrabold uppercase tracking-wider text-brand mb-1">{PRODUCTS.tests.name} · {PRODUCTS.tests.tagline}</p>
             <h1 className="text-3xl font-display font-extrabold text-text-primary tracking-tight">{name}</h1>
             <p className="text-base text-text-secondary mt-1.5">{tests.length} test{tests.length !== 1 ? 's' : ''} · choose <b>Take Test</b> for the real exam feel or <b>Practice</b> to learn as you go.</p>
           </div>
@@ -220,7 +237,7 @@ export default function McqTestList({ subject, user, onBack, onStart, onResume, 
                   : subjectRejected
                     ? 'Your last payment was rejected — you can purchase again with a valid email ID and name.'
                     : pricingConfigured
-                      ? 'One purchase unlocks every test in this subject, including tests added in future.'
+                      ? UNLOCK_LINE.tests
                       : 'Pricing for this subject is being set up — check back soon.'}
               </p>
             </div>
@@ -248,7 +265,7 @@ export default function McqTestList({ subject, user, onBack, onStart, onResume, 
 
       {tests.length > 0 && (
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Test filter">
-          {FILTERS.map((f) => (
+          {FILTERS.filter((f) => !f.kind || (counts.full > 0 && counts.sectional > 0)).map((f) => (
             <button
               key={f.id}
               role="tab"
@@ -279,11 +296,11 @@ export default function McqTestList({ subject, user, onBack, onStart, onResume, 
       {/* onPaid refreshes the list quietly (no loading screen) - a full reload would unmount the checkout's success screen */}
       {showSubjectPurchase && (
         <RazorpayCheckout
-          title={`${name} — all tests`}
+          title={subjectCheckoutTitle(name, 'tests')}
           item={{ kind: 'mcq_subject', subject }}
           onPaid={() => setReloadKey((k) => k + 1)}
           onClose={() => setShowSubjectPurchase(false)}
-          telegramMessage={`I am ${user?.fullName || user?.name || 'Student'}, requesting confirmation for full subject access: ${name}`}
+          telegramMessage={subjectTelegramMessage(user, name, 'tests')}
           telegramTrackEndpointBase="/api/mcq/purchase-requests"
         />
       )}

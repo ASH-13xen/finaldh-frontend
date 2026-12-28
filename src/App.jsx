@@ -5,7 +5,7 @@ import LoginSection from "./sections/LoginSection";
 import DashboardSection from "./sections/DashboardSection";
 import Navbar from "./components/Navbar";
 import BuyCourses from "./sections/BuyCourses";
-import { INTERVIEW_SECTION_LIVE } from "./lib/features";
+import { INTERVIEW_SECTION_LIVE, NEW_STUDENT_LAYOUT } from "./lib/features";
 import { lazyPage } from "./lib/lazyPage";
 
 // Pages visitors rarely open load only when opened.
@@ -59,7 +59,9 @@ function App() {
     if (back && back.startsWith("interview_") && (activeTab === "login" || activeTab === "buy_pdfs" || activeTab.startsWith("interview_"))) {
       navigate(back);
     } else if (activeTab === "login" || activeTab === "buy_pdfs") {
-      navigate(user.isAdmin ? "manage_courses" : "student");
+      // The admin lands on Manage Courses. Students land on their dashboard; with the new layout, on Buy & Plans (the
+      // signed-in version of the page visitors see first).
+      navigate(user.isAdmin ? "manage_courses" : NEW_STUDENT_LAYOUT ? "purchase_courses" : "student");
     }
   }, [user]);
 

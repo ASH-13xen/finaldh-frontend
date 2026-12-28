@@ -59,7 +59,8 @@ const MODE_STYLES = {
   practice: 'bg-status-success-bg text-status-success-text border-status-success-text/30'
 };
 export function ModeBadge({ mode, source }) {
-  const label = source === 'flagged' ? 'Flagged practice' : source === 'mistakes' ? 'Mistakes practice' : mode === 'practice' ? 'Practice' : 'Test';
+  const label = source === 'flagged' ? 'Flagged practice' : source === 'mistakes' ? 'Mistakes practice'
+    : source === 'bank' ? 'Abhyas' : source === 'mastery' ? 'Mastery check' : mode === 'practice' ? 'Practice' : 'Test';
   return (
     <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-bold uppercase tracking-wide ${MODE_STYLES[mode === 'practice' ? 'practice' : 'test']}`}>
       <Icon name={mode === 'practice' ? 'book' : 'clock'} className="w-3 h-3" />
@@ -87,6 +88,30 @@ export function ProgressBar({ value, max, className = '', tone = 'brand' }) {
     <div className={`h-2 w-full rounded-full bg-sunken overflow-hidden ${className}`} role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}>
       <div className={`h-full rounded-full transition-all duration-300 ${color}`} style={{ width: `${pct}%` }} />
     </div>
+  );
+}
+
+// Abhyas progress in two colours: practised (light) and locked in (solid green: right again on revision) out of all questions
+export function MasteryBar({ seen = 0, mastered = 0, total = 0, size = 'md', className = '' }) {
+  const pct = (n) => (total > 0 ? Math.min(100, (n / total) * 100) : 0);
+  return (
+    <div
+      className={`relative w-full rounded-full bg-sunken overflow-hidden ${size === 'sm' ? 'h-1.5' : 'h-2.5'} ${className}`}
+      role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={seen}
+      aria-label={`${seen} of ${total} practised, ${mastered} locked in`}
+    >
+      <div className="absolute inset-y-0 left-0 rounded-full bg-brand/35 transition-all duration-300" style={{ width: `${pct(seen)}%` }} />
+      <div className="absolute inset-y-0 left-0 rounded-full bg-status-success-text transition-all duration-300" style={{ width: `${pct(mastered)}%` }} />
+    </div>
+  );
+}
+
+export function MasteryLegend({ className = '' }) {
+  return (
+    <span className={`inline-flex items-center gap-3 text-[11px] text-text-tertiary ${className}`}>
+      <span className="inline-flex items-center gap-1" title="Right the first time and right again when it came back for revision"><span className="w-2.5 h-2.5 rounded-full bg-status-success-text" /> Locked in</span>
+      <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-brand/35" /> Practised</span>
+    </span>
   );
 }
 

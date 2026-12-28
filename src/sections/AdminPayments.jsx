@@ -21,7 +21,7 @@ const STATUS_BADGE = {
   created: { type: 'neutral', text: 'Not completed' }
 };
 
-const KIND_LABEL = { course: 'Course', combo: 'Combo', mcq_subject: 'MCQ subject' };
+const KIND_LABEL = { course: 'Course', combo: 'Combo', mcq_subject: 'Kasauti subject', abhyas_subject: 'Abhyas subject' };
 
 // Where a paid order stands with the admin. Orders paid before admin verification was introduced
 // (2026-11-02) unlocked directly and have no request.

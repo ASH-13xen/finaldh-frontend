@@ -1,9 +1,24 @@
 // Switches for sections that are built but not open to students yet.
 
-// MCQ test series. While false, every MCQ page (the navbar's "MCQ Tests" and any direct mcq_* link) shows
-// "Coming Soon" to everyone, admins included; admins can still build tests and pricing under Manage MCQ.
-// Set to true to launch it.
-export const MCQ_SECTION_LIVE = false;
+// The two MCQ products are launched separately (they are also sold separately).
+// Abhyas - topic-wise practice from the question bank. While false, its pages show "Coming Soon" to students
+// and Buy & Plans does not sell it; admins keep full access to check it. Set to true to launch it, AND set
+// ABHYAS_LIVE=true in the backend's environment on Render the same day: until then the backend answers every
+// Abhyas request from a student with "Admin only" and refuses Abhyas payments.
+export const ABHYAS_LIVE = false;
+
+// Kasauti - the 100-question test series. Stays "Coming Soon" for students until its own questions are ready;
+// admins can still build tests and prices under Manage MCQ.
+export const KASAUTI_LIVE = false;
+
+// The new student layout (side menu, Home page, phone tab bar, Buy & Plans as the landing page). While false,
+// students keep the layout they had before the Abhyas/Kasauti work (links in the top bar, "MCQ Tests - Soon")
+// and only admins see the new one. Turn on with Abhyas, or with whichever redesign replaces it.
+export const NEW_STUDENT_LAYOUT = false;
+export const newStudentLayout = (user) => Boolean(user?.isAdmin) || NEW_STUDENT_LAYOUT;
+
+// Is this MCQ product ('practice' = Abhyas, 'tests' = Kasauti) open to students?
+export const productLive = (product) => (product === 'practice' ? ABHYAS_LIVE : KASAUTI_LIVE);
 
 // Interview Prep (DAF, predicted questions, question bank, practice, notes). Launched 2026-11-20: open to every
 // signed-in student. Set to false to hide it from students again (admins keep it); the backend closes its API
