@@ -5,7 +5,7 @@ import LoginSection from "./sections/LoginSection";
 import DashboardSection from "./sections/DashboardSection";
 import Navbar from "./components/Navbar";
 import BuyCourses from "./sections/BuyCourses";
-import { INTERVIEW_SECTION_LIVE, NEW_STUDENT_LAYOUT } from "./lib/features";
+import { INTERVIEW_SECTION_LIVE, NEW_STUDENT_LAYOUT, loadLiveSwitches } from "./lib/features";
 import { lazyPage } from "./lib/lazyPage";
 
 // Pages visitors rarely open load only when opened.
@@ -43,6 +43,9 @@ function App() {
       window.history.pushState({ tab }, "", hash);
     }
   };
+
+  // Is Abhyas open to students? (an admin switch kept on the server; see lib/features.js)
+  useEffect(() => { loadLiveSwitches(); }, []);
 
   // Keep activeTab in sync when the user presses back/forward.
   useEffect(() => {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import Icon from '../components/mcq/Icon';
 import { Chip, Modal, ActionButton } from '../components/mcq/ui';
 import { mcq } from '../lib/mcqApi';
-import { ABHYAS_LIVE, KASAUTI_LIVE, INTERVIEW_SECTION_LIVE } from '../lib/features';
+import { KASAUTI_LIVE, INTERVIEW_SECTION_LIVE, useAbhyasLive } from '../lib/features';
 import { PRODUCTS } from '../lib/mcqProducts';
 
 // The student's front door. Every product the site has, what each one is for, and one tap to whatever
@@ -66,7 +66,7 @@ function ToolCard({ icon, name, tagline, blurb, points, status, primary, seconda
 }
 
 export default function StudentHome({ user, setActiveTab }) {
-  const abhyasOpen = ABHYAS_LIVE || !!user?.isAdmin;
+  const abhyasOpen = useAbhyasLive() || !!user?.isAdmin;
   const kasautiOpen = KASAUTI_LIVE || !!user?.isAdmin;
   const mcqOpen = abhyasOpen || kasautiOpen;
   const [overview, setOverview] = useState(null);

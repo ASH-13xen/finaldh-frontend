@@ -1,11 +1,38 @@
 // Switches for sections that are built but not open to students yet.
+import { useSyncExternalStore } from 'react';
 
 // The two MCQ products are launched separately (they are also sold separately).
-// Abhyas - topic-wise practice from the question bank. While false, its pages show "Coming Soon" to students
-// and Buy & Plans does not sell it; admins keep full access to check it. Set to true to launch it, AND set
-// ABHYAS_LIVE=true in the backend's environment on Render the same day: until then the backend answers every
-// Abhyas request from a student with "Admin only" and refuses Abhyas payments.
+// Abhyas - topic-wise practice from the question bank. Admins open it to students with "Make it live for
+// everybody" on Manage MCQ; the server keeps that switch and the site asks for it (GET /api/mcq/live), so
+// nothing here needs changing on launch day. Until then its pages show "Coming Soon" to students, Buy & Plans
+// does not sell it, and the backend answers students' Abhyas requests with "Admin only"; admins keep full
+// access to check it. ABHYAS_LIVE = true here forces it on in the site whatever the server says.
 export const ABHYAS_LIVE = false;
+
+// The server's answer, remembered on this device so a returning student does not see the old menu flash
+// before the answer comes back.
+const LIVE_KEY = 'dh_abhyas_live';
+let abhyasLiveNow = ABHYAS_LIVE || (typeof localStorage !== 'undefined' && localStorage.getItem(LIVE_KEY) === '1');
+const liveListeners = new Set();
+export const abhyasLive = () => abhyasLiveNow;
+export function setAbhyasLive(on) {
+  const next = ABHYAS_LIVE || !!on;
+  try { localStorage.setItem(LIVE_KEY, next ? '1' : '0'); } catch { /* private mode */ }
+  if (next === abhyasLiveNow) return;
+  abhyasLiveNow = next;
+  liveListeners.forEach((fn) => fn());
+}
+// Ask the server once when the site opens (App.jsx), and again after an admin flips the switch.
+export function loadLiveSwitches() {
+  return fetch('/api/mcq/live', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => { if (d) setAbhyasLive(d.abhyas); })
+    .catch(() => { /* offline: keep the remembered answer */ });
+}
+// Components that show or hide Abhyas call this, so they redraw when the answer arrives.
+export function useAbhyasLive() {
+  return useSyncExternalStore((fn) => { liveListeners.add(fn); return () => liveListeners.delete(fn); }, abhyasLive, abhyasLive);
+}
 
 // Kasauti - the 100-question test series. Stays "Coming Soon" for students until its own questions are ready;
 // admins can still build tests and prices under Manage MCQ.
@@ -18,7 +45,7 @@ export const NEW_STUDENT_LAYOUT = false;
 export const newStudentLayout = (user) => Boolean(user?.isAdmin) || NEW_STUDENT_LAYOUT;
 
 // Is this MCQ product ('practice' = Abhyas, 'tests' = Kasauti) open to students?
-export const productLive = (product) => (product === 'practice' ? ABHYAS_LIVE : KASAUTI_LIVE);
+export const productLive = (product) => (product === 'practice' ? abhyasLive() : KASAUTI_LIVE);
 
 // Interview Prep (DAF, predicted questions, question bank, practice, notes). Launched 2026-11-20: open to every
 // signed-in student. Set to false to hide it from students again (admins keep it); the backend closes its API

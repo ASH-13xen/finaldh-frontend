@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { gsap, prefersReducedMotion } from '../lib/gsapSetup';
 import { useTheme } from '../contexts/ThemeContext';
 import InboxBell from './InboxBell';
-import { ABHYAS_LIVE, KASAUTI_LIVE, INTERVIEW_SECTION_LIVE, newStudentLayout } from '../lib/features';
+import { KASAUTI_LIVE, INTERVIEW_SECTION_LIVE, newStudentLayout, abhyasLive, useAbhyasLive } from '../lib/features';
 import { PRODUCTS } from '../lib/mcqProducts';
 import { useFocusMode } from '../lib/focusMode';
 import Icon from './mcq/Icon';
@@ -31,13 +31,15 @@ const mobileButtonClass = (active) =>
   }`;
 
 // Students' links in the layout they had before the Abhyas/Kasauti work (see NEW_STUDENT_LAYOUT): in the top bar,
-// with the MCQ section marked "Soon".
+// with the MCQ section marked "Soon" - or, once an admin makes Abhyas live, a link to Abhyas in its place.
 const smallChip = 'ml-1 sm:ml-1.5 inline-flex items-center px-1 sm:px-1.5 rounded-full bg-accent-soft-bg border border-accent-soft-border text-brand text-[7px] sm:text-[9px] font-extrabold uppercase tracking-wider align-middle';
 const previousStudentLinks = () => {
   const links = [
     { key: 'student', target: 'student', match: (t) => t === 'student', label: <><span className="hidden sm:inline">Student's </span>Dashboard</> },
     { key: 'progress', target: 'progress', match: (t) => t === 'progress', label: 'Progress' },
-    { key: 'mcq', target: 'mcq_tests', match: (t) => t?.startsWith('mcq_'), label: <>MCQ Tests<span className={smallChip}>Soon</span></> }
+    abhyasLive()
+      ? { key: 'abhyas', target: PRODUCTS.practice.tab, match: (t) => t?.startsWith(PRODUCTS.practice.tab), label: <>{PRODUCTS.practice.name}<span className={smallChip}>New</span></> }
+      : { key: 'mcq', target: 'mcq_tests', match: (t) => t?.startsWith('mcq_'), label: <>MCQ Tests<span className={smallChip}>Soon</span></> }
   ];
   if (INTERVIEW_SECTION_LIVE) {
     links.push({
@@ -63,7 +65,7 @@ const getNavLinks = (user, pendingReports = 0, pendingDafs = 0) => {
 
   // The student side: one entry per product, with a line saying what it is for, so it is always clear
   // which part of the site does what (the client's "students don't know which course to use how").
-  const abhyasSoon = !ABHYAS_LIVE && !user.isAdmin;
+  const abhyasSoon = !abhyasLive() && !user.isAdmin;
   const kasautiSoon = !KASAUTI_LIVE && !user.isAdmin;
   const links = [
     { key: 'home', group: 'Start', target: 'home', match: (t) => t === 'home', icon: 'home', text: 'Home', sub: 'Everything in one place' },
@@ -245,6 +247,7 @@ function AdminAiAlert({ alert, onOpen }) {
 }
 
 export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
+  useAbhyasLive(); // redraw the links when Abhyas is opened or hidden
   // Admins see how many student question reports are waiting, as a badge on "Manage MCQ".
   const [pendingReports, setPendingReports] = useState(0);
   useEffect(() => {

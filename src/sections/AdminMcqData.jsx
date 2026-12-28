@@ -9,7 +9,7 @@ import { ActionButton, Chip, Modal } from '../components/mcq/ui';
 import QuestionEditor from '../components/mcq/QuestionEditor';
 import AdminMcqReports from './AdminMcqReports';
 import AdminMcqAttempts from './AdminMcqAttempts';
-import { WordFilesTab, QuestionBankTab, KasautiTestsTab, ProductPricingTab } from './AdminMcqBank';
+import { WordFilesTab, QuestionBankTab, KasautiTestsTab, ProductPricingTab, AbhyasLiveSwitch } from './AdminMcqBank';
 import RazorpayPaymentDetails from '../components/RazorpayPaymentDetails';
 
 function UploadSummary({ summary }) {
@@ -970,6 +970,8 @@ function AdminMcqDataInner() {
         <h1 className="text-2xl md:text-3xl font-display font-extrabold text-text-primary tracking-tight">MCQ: Abhyas &amp; Kasauti</h1>
         <p className="text-text-tertiary text-sm mt-1.5 font-medium">Upload Word files, keep the question bank clean, build and publish tests, set prices, and handle reports.</p>
       </div>
+
+      <AbhyasLiveSwitch />
 
       <div className="flex flex-wrap items-center gap-2 mb-6" role="tablist" aria-label="MCQ admin sections">
         {SUB_TABS.map(([id, label, badge]) => (

@@ -8,7 +8,7 @@ import InterviewStagePanel from "../components/courses/InterviewStagePanel";
 import CourseCategoryNav from "../components/courses/CourseCategoryNav";
 import ExamStageToggle from "../components/courses/ExamStageToggle";
 import McqSubjectsStore from "../components/courses/McqSubjectsStore";
-import { ABHYAS_LIVE, KASAUTI_LIVE } from "../lib/features";
+import { KASAUTI_LIVE, useAbhyasLive } from "../lib/features";
 import {
   CAC_FEATURES,
   PRELIMS_FEATURES,
@@ -19,6 +19,7 @@ import {
 const GUEST_STATUS = { type: "guest", label: "Sign In to Purchase" };
 
 export default function BuyCourses({ onRedirectToLogin }) {
+  const abhyasLive = useAbhyasLive();
   const [courses, setCourses] = useState([]);
   const [comboOffers, setComboOffers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -171,7 +172,7 @@ export default function BuyCourses({ onRedirectToLogin }) {
             />
           ))
         )}
-        {(ABHYAS_LIVE || KASAUTI_LIVE) && <McqSubjectsStore guest onLogin={onRedirectToLogin} />}
+        {(abhyasLive || KASAUTI_LIVE) && <McqSubjectsStore guest onLogin={onRedirectToLogin} />}
         </>
       ) : (
         <>

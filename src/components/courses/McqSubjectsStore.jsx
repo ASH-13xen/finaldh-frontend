@@ -4,7 +4,7 @@ import { Chip } from "../mcq/ui";
 import RazorpayCheckout from "../RazorpayCheckout";
 import { mcq, errorMessage } from "../../lib/mcqApi";
 import { PRODUCTS, checkoutKind, subjectCheckoutTitle, subjectTelegramMessage } from "../../lib/mcqProducts";
-import { ABHYAS_LIVE, KASAUTI_LIVE } from "../../lib/features";
+import { KASAUTI_LIVE, useAbhyasLive } from "../../lib/features";
 
 const priceOf = (p) => (p ? (p.useDiscount ? p.discountedPrice : p.price) : null);
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
@@ -13,6 +13,7 @@ const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`
 // are separate products with their own prices; each is sold only once it is live (admins see both, to check
 // prices). Visitors see the cards too; "Buy" sends them to sign in first.
 export default function McqSubjectsStore({ user, guest = false, onLogin, onOpen }) {
+  const abhyasLive = useAbhyasLive();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -39,7 +40,7 @@ export default function McqSubjectsStore({ user, guest = false, onLogin, onOpen 
   }
 
   const isAdmin = !!data.isAdmin;
-  const sellAbhyas = ABHYAS_LIVE || isAdmin;
+  const sellAbhyas = abhyasLive || isAdmin;
   const sellKasauti = KASAUTI_LIVE || isAdmin;
   const subjects = data.subjects.filter((s) => isAdmin || (sellAbhyas && s.abhyas.pricing) || (sellKasauti && s.kasauti.pricing));
   if (!subjects.length) return null;

@@ -10,7 +10,7 @@ import CourseCategoryNav from "../components/courses/CourseCategoryNav";
 import ExamStageToggle from "../components/courses/ExamStageToggle";
 import { ownsCourse } from "../lib/courseOwnership";
 import McqSubjectsStore from "../components/courses/McqSubjectsStore";
-import { ABHYAS_LIVE, KASAUTI_LIVE } from "../lib/features";
+import { KASAUTI_LIVE, useAbhyasLive } from "../lib/features";
 import {
   CAC_FEATURES,
   PRELIMS_FEATURES,
@@ -19,6 +19,7 @@ import {
 } from "../components/courses/courseHelpers";
 
 export default function PurchaseCourses({ user, setActiveTab }) {
+  const abhyasLive = useAbhyasLive();
   const [courses, setCourses] = useState([]);
   const [purchaseRequests, setPurchaseRequests] = useState([]);
   const [comboOffers, setComboOffers] = useState([]);
@@ -386,7 +387,7 @@ export default function PurchaseCourses({ user, setActiveTab }) {
             />
           ))
         )}
-        {(ABHYAS_LIVE || KASAUTI_LIVE || user?.isAdmin) && <McqSubjectsStore user={user} onOpen={setActiveTab} />}
+        {(abhyasLive || KASAUTI_LIVE || user?.isAdmin) && <McqSubjectsStore user={user} onOpen={setActiveTab} />}
         </>
       ) : (
         <>

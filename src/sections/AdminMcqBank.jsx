@@ -5,7 +5,7 @@ import Icon from '../components/mcq/Icon';
 import { ActionButton, Chip, Modal } from '../components/mcq/ui';
 import QuestionBody, { ExplanationPanel } from '../components/mcq/QuestionBody';
 import { PRODUCTS } from '../lib/mcqProducts';
-import { ABHYAS_LIVE, KASAUTI_LIVE } from '../lib/features';
+import { KASAUTI_LIVE, useAbhyasLive, setAbhyasLive } from '../lib/features';
 
 // Admin screens added with the Word-file overhaul:
 //   Word files      upload -> check report -> import (to the Abhyas question bank, or as one Kasauti full test)
@@ -834,6 +834,7 @@ function PriceBlock({ subject, product, initial, configured, live, note, onSaved
 }
 
 function PriceRow({ s, onSaved }) {
+  const abhyasLive = useAbhyasLive();
   const a = s.abhyas || {};
   return (
     <div className="bg-surface border border-border-default rounded-2xl p-4 flex flex-col gap-3">
@@ -843,7 +844,7 @@ function PriceRow({ s, onSaved }) {
         <Chip tone={s.hasTests ? 'brand' : 'neutral'}>{s.hasTests ? 'has tests' : 'no tests yet'}</Chip>
       </div>
       <PriceBlock
-        subject={s.subject} product="practice" live={ABHYAS_LIVE} configured={!!a.configured} onSaved={onSaved}
+        subject={s.subject} product="practice" live={abhyasLive} configured={!!a.configured} onSaved={onSaved}
         note={PRODUCTS.practice.tagline.toLowerCase()}
         initial={{ price: String(a.price ?? 500), discountedPrice: String(a.discountedPrice || ''), useDiscount: !!a.useDiscount, isFree: !!a.isFree, previewCount: String(a.configured ? (s.previewCount ?? 5) : 5) }}
       />
@@ -875,5 +876,115 @@ export function ProductPricingTab() {
       {subjects?.length === 0 && <p className="text-sm text-text-tertiary">No subjects with tests or a question bank yet.</p>}
       {subjects?.map((s) => <PriceRow key={`${s.subject}-${reloadKey}`} s={s} onSaved={() => setReloadKey((k) => k + 1)} />)}
     </div>
+  );
+}
+
+// ---------------- "Make it live for everybody": opens Abhyas to every student ----------------
+
+// The admin types a phrase to confirm, and the server checks the same phrase (controllers/mcqLiveController.js).
+export function AbhyasLiveSwitch() {
+  const toast = useToast();
+  const [status, setStatus] = useState(null);
+  const [error, setError] = useState('');
+  const [asking, setAsking] = useState(null); // 'on' | 'off' while the confirm box is open
+  const [typed, setTyped] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    mcq('/admin/abhyas-live').then(setStatus).catch((err) => setError(errorMessage(err)));
+  }, []);
+
+  if (error) return <p className="mb-6 text-sm text-status-danger-text font-semibold">Could not load the Abhyas switch: {error}</p>;
+  if (!status) return null;
+
+  const turningOn = asking === 'on';
+  const phrase = turningOn ? status.confirm.on : status.confirm.off;
+  const matches = typed.trim().toUpperCase() === phrase;
+  const unpriced = status.unpriced || [];
+  const open = (which) => { setTyped(''); setAsking(which); };
+  const close = () => { if (!saving) setAsking(null); };
+  const save = async () => {
+    if (!matches) return;
+    setSaving(true);
+    try {
+      const next = await mcq('/admin/abhyas-live', { method: 'POST', body: { live: turningOn, confirm: typed } });
+      setStatus(next);
+      setAbhyasLive(next.live);
+      setAsking(null);
+      toast.success(next.live ? `${PRODUCTS.practice.name} is now live for everybody.` : `${PRODUCTS.practice.name} is hidden from students again.`);
+    } catch (err) { toast.error(errorMessage(err)); } finally { setSaving(false); }
+  };
+
+  return (
+    <>
+      <section className={`mb-6 rounded-2xl border p-4 md:p-5 flex flex-wrap items-center gap-4 ${status.live ? 'bg-status-success-bg border-status-success-text/30' : 'bg-surface border-border-default'}`}>
+        <div className="flex-1 min-w-[260px]">
+          <p className="flex flex-wrap items-center gap-2 text-sm font-extrabold text-text-primary">
+            <Icon name={PRODUCTS.practice.icon} className="w-4 h-4 text-brand" />
+            {status.live ? `${PRODUCTS.practice.name} is live for everybody` : `${PRODUCTS.practice.name} is open to admins only`}
+            <Chip tone={status.live ? 'success' : 'neutral'}>{status.live ? 'Live' : 'Admins only'}</Chip>
+          </p>
+          <p className="text-sm text-text-secondary mt-1 leading-relaxed">
+            {status.live
+              ? (status.forcedByEnv
+                ? 'Switched on by ABHYAS_LIVE=true in the server settings on Render.'
+                : `Since ${formatDate(status.changedAt)}${status.changedBy ? `, by ${status.changedBy}` : ''}.`)
+              : `Students see "MCQ Tests · Soon" and cannot open or buy it. ${status.subjects} subjects and ${status.questions.toLocaleString('en-IN')} questions are ready.`}
+          </p>
+          {!status.live && unpriced.length > 0 && (
+            <p className="text-xs text-status-warning-text font-semibold mt-1.5">
+              {unpriced.length} of {status.subjects} subjects have no {PRODUCTS.practice.name} price yet, so students will not see them on Buy &amp; Plans. Save prices in the Pricing tab first.
+            </p>
+          )}
+        </div>
+        {status.live
+          ? !status.forcedByEnv && <ActionButton size="sm" tone="ghost" onClick={() => open('off')}>Hide it from students again</ActionButton>
+          : <ActionButton tone="primary" icon="zap" onClick={() => open('on')}>Make it live for everybody</ActionButton>}
+      </section>
+
+      {asking && (
+        <Modal
+          title={turningOn ? `Make ${PRODUCTS.practice.name} live for everybody?` : `Hide ${PRODUCTS.practice.name} from students?`}
+          onClose={close}
+          footer={(
+            <>
+              <ActionButton tone="secondary" onClick={close} disabled={saving}>Cancel</ActionButton>
+              <ActionButton tone={turningOn ? 'primary' : 'danger'} onClick={save} disabled={!matches || saving}>
+                {saving ? 'Saving…' : turningOn ? 'Make it live' : 'Hide it'}
+              </ActionButton>
+            </>
+          )}
+        >
+          <div className="flex flex-col gap-3 text-sm text-text-secondary leading-relaxed">
+            {turningOn ? (
+              <ul className="list-disc pl-5 flex flex-col gap-1">
+                <li>Every student gets {PRODUCTS.practice.name} in their menu, in place of “MCQ Tests · Soon”.</li>
+                <li>They can practise the free sample questions you set, and buy subjects on Buy &amp; Plans.</li>
+                <li>{status.subjects} subjects and {status.questions.toLocaleString('en-IN')} questions are in the bank.</li>
+                {unpriced.length > 0 && (
+                  <li className="text-status-warning-text font-semibold">
+                    No price yet for {unpriced.length} subject{unpriced.length === 1 ? '' : 's'}: {unpriced.slice(0, 6).join(', ')}{unpriced.length > 6 ? ` and ${unpriced.length - 6} more` : ''}. Students will not see {unpriced.length === 1 ? 'it' : 'them'} on Buy &amp; Plans.
+                  </li>
+                )}
+              </ul>
+            ) : (
+              <p>Students lose access straight away, including subjects they have bought, until you make it live again. Their progress is kept.</p>
+            )}
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs font-bold text-text-secondary">Type <b className="text-text-primary font-mono">{phrase}</b> to confirm</span>
+              <input
+                autoFocus
+                className={input}
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') save(); }}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }

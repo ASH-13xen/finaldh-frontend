@@ -6,7 +6,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import BuyCourses from './BuyCourses';
 import PaymentRejectionNotice from '../components/PaymentRejectionNotice';
 import ComingSoon from './ComingSoon';
-import { productLive, INTERVIEW_SECTION_LIVE, newStudentLayout } from '../lib/features';
+import { productLive, INTERVIEW_SECTION_LIVE, newStudentLayout, useAbhyasLive } from '../lib/features';
 import { lazyPage } from '../lib/lazyPage';
 import { productOfTab, PRODUCTS } from '../lib/mcqProducts';
 import { useFocusMode } from '../lib/focusMode';
@@ -39,6 +39,7 @@ export default function DashboardSection({ user, onLogout, activeTab, setActiveT
   const [error, setError] = useState('');
   const [analysisCourseId, setAnalysisCourseId] = useState(null);
   const focus = useFocusMode();
+  useAbhyasLive(); // redraw when Abhyas is opened or hidden (productLive reads it)
   const newLayout = newStudentLayout(user);
   const sideMenu = !focus && newLayout;
 
