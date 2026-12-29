@@ -1,15 +1,32 @@
 // Fetch wrapper for the Master Files: /api/economy for Economy, /api/master/<subject> for the
 // others (same API). Throws Error(message) on non-2xx, same as studyApi.js.
 //
-// The Master File hub shows one subject at a time, so the subject is module state: the hub calls
-// setMasterSubject() before rendering a subject, and every helper below (and every component
-// that uses them — topic PYQs, source pages, the admin screen) follows it.
+// The Master File hub shows one subject + brand Master File at a time, so that selection is
+// module state: the hub calls setMasterSubject(subj, brand) before rendering, and every helper
+// below (topic PYQs, source pages, images, admin screen) follows it.
 
-let subject = { key: 'economy', title: 'Economy' };
-export const setMasterSubject = (s) => { subject = { key: s?.key || 'economy', title: s?.title || 'Economy' }; };
+let subject = { key: 'economy', title: 'Economy', brand: 'default', brandTitle: 'Economy' };
+export const setMasterSubject = (s, brand = null) => {
+  const bKey = brand?.key || s?.brand || 'default';
+  const sKey = s?.key || 'economy';
+  const sTitle = s?.title || 'Economy';
+  subject = {
+    key: sKey,
+    title: sTitle,
+    brand: bKey,
+    brandTitle: bKey === 'default' ? sTitle : (brand?.title || s?.brandTitle || sTitle),
+  };
+};
 export const getMasterSubject = () => subject;
-export const isEconomySubject = () => subject.key === 'economy';
-const base = () => (subject.key === 'economy' ? '/api/economy' : `/api/master/${encodeURIComponent(subject.key)}`);
+export const getMasterBrand = () => subject.brand || 'default';
+// True only for Economy's original 3-part (Forum / Part B / Vision) Master File.
+export const isEconomySubject = () => subject.key === 'economy' && (subject.brand || 'default') === 'default';
+const base = () => {
+  if ((subject.brand || 'default') !== 'default') {
+    return `/api/master/${encodeURIComponent(subject.key)}/b/${encodeURIComponent(subject.brand)}`;
+  }
+  return subject.key === 'economy' ? '/api/economy' : `/api/master/${encodeURIComponent(subject.key)}`;
+};
 
 /** The hub: every subject with its counts. `topic` asks which subject a topic belongs to. */
 export const listMasterSubjects = async ({ topic } = {}) => {
@@ -24,6 +41,22 @@ export const listMasterSubjects = async ({ topic } = {}) => {
 export const adminCreateMasterSubject = async ({ title, blurb, color }) => {
   const token = localStorage.getItem('token');
   const res = await fetch('/api/master/subjects', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ title, blurb, color }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+};
+
+/** Create a coaching-brand Master File inside an existing subject (e.g. Vajiram inside Geography). */
+export const adminCreateMasterBrand = async (subjectKey, { title, blurb, color }) => {
+  const token = localStorage.getItem('token');
+  const res = await fetch(`/api/master/${encodeURIComponent(subjectKey)}/brands`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

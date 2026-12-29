@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   ArrowLeft, ArrowRight, BookOpenText, Search, ListTree, FileQuestion, PieChart, NotebookPen, Star,
-  Lightbulb, Newspaper, Check, FileText, RotateCcw, Layers, Target, Clock, ChevronDown, List,
+  Lightbulb, Info, Newspaper, Check, FileText, RotateCcw, Layers, Target, Clock, ChevronDown, List,
 } from 'lucide-react';
 import { cn } from '../components/tdh/ui/utils';
 import { Ring } from '../components/tdh/reader/Reader';
@@ -146,7 +146,7 @@ const ProgressBar = ({ parts, total, className = 'h-1.5' }) => (
   </div>
 );
 
-export default function EconomyMaster({ onHub, initialJump = null }) {
+export default function EconomyMaster({ onHub, hubLabel = 'All Master Files', initialJump = null }) {
   const [view, setView] = useState(() => {
     const j = initialJump || peekJump('economy_master');
     return j?.themeKey ? { kind: 'theme', key: j.themeKey, tab: 'topics', focus: j.topicId || null } : { kind: 'home' };
@@ -161,7 +161,7 @@ export default function EconomyMaster({ onHub, initialJump = null }) {
     getTopic(j.topicId)
       .then(({ topic }) => setView({ kind: 'theme', key: topic.themeKey, tab: 'topics', focus: topic._id }))
       .catch(() => {});
-  }, []);
+  }, [initialJump]);
 
   const openTheme = useCallback((key, extra = {}) => {
     setView({ kind: 'theme', key, tab: 'topics', focus: null, ...extra });
@@ -179,7 +179,7 @@ export default function EconomyMaster({ onHub, initialJump = null }) {
       />
     );
   }
-  return <HomeView onOpenTheme={openTheme} onHub={onHub} />;
+  return <HomeView onOpenTheme={openTheme} onHub={onHub} hubLabel={hubLabel} />;
 }
 
 // ============================================================================ home
@@ -190,11 +190,22 @@ const SUBJECT_COPY = {
   environment: { blurb: (n, c) => `${n} topics across ${c} themes — test notes arranged theme by theme, with the answer to every question.`, search: 'Keeling curve, Ramsar, wet-bulb' },
   geography: { blurb: (n, c) => `${n} topics across ${c} themes — test notes arranged by sub-theme, with maps, tables, peripheral knowledge and UPSC PYQs.`, search: 'Coriolis, Karewas, mica' },
 };
-const copyFor = () => SUBJECT_COPY[getMasterSubject().key] || { blurb: (n, c) => `${n} topics across ${c} themes.`, search: 'any topic' };
+const copyFor = () => {
+  const s = getMasterSubject();
+  if ((s.brand || 'default') !== 'default') {
+    return {
+      blurb: (n, c) => `${n} topics across ${c} themes — ${s.brandTitle}.`,
+      search: SUBJECT_COPY[s.key]?.search || 'any topic',
+    };
+  }
+  return SUBJECT_COPY[s.key] || { blurb: (n, c) => `${n} topics across ${c} themes.`, search: 'any topic' };
+};
 
-function HomeView({ onOpenTheme, onHub }) {
+function HomeView({ onOpenTheme, onHub, hubLabel }) {
   const subj = getMasterSubject();
-  const econ = subj.key === 'economy';
+  const econ = isEconomySubject();
+  const isCustomBrand = (subj.brand || 'default') !== 'default';
+  const headingTitle = isCustomBrand ? subj.brandTitle : `${subj.title} Master File`;
   const [data, setData] = useState(null);
   const [due, setDue] = useState([]);
   const [error, setError] = useState('');
@@ -209,11 +220,12 @@ function HomeView({ onOpenTheme, onHub }) {
 
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) { setResults(null); return undefined; }
+    if (q.length < 2) return undefined;
+    let alive = true;
     const id = setTimeout(() => {
-      searchTopics(q).then((d) => setResults(d.results)).catch(() => setResults([]));
+      searchTopics(q).then((d) => { if (alive) setResults(d.results); }).catch(() => { if (alive) setResults([]); });
     }, 250);
-    return () => clearTimeout(id);
+    return () => { alive = false; clearTimeout(id); };
   }, [query]);
 
   if (error) return <div className="max-w-5xl mx-auto p-6 text-sm text-status-danger-text">{error}</div>;
@@ -234,7 +246,7 @@ function HomeView({ onOpenTheme, onHub }) {
       {/* Hero: light panel with a thin brand strip, like the PYQ & TDH Research landing */}
       {onHub && (
         <button onClick={onHub} className="inline-flex items-center gap-2 h-10 -mb-3 text-[14px] font-semibold text-text-secondary hover:text-brand cursor-pointer">
-          <ArrowLeft className="size-4" /> All Master Files
+          <ArrowLeft className="size-4" /> {hubLabel}
         </button>
       )}
       <header className={`relative overflow-hidden ${CARD} px-5 pt-8 pb-6 sm:px-10 sm:pt-10 sm:pb-8`}>
@@ -245,7 +257,7 @@ function HomeView({ onOpenTheme, onHub }) {
               <BookOpenText className="size-3.5" /> Prelims · {subj.title}
             </p>
             <h1 className="font-display text-[34px] sm:text-[46px] font-semibold leading-[1.05] tracking-[-0.02em] text-text-primary">
-              {subj.title} <span className="text-brand">Master File</span>
+              {isCustomBrand ? headingTitle : <>{subj.title} <span className="text-brand">Master File</span></>}
             </h1>
             <p className="text-[16px] sm:text-[17px] leading-7 text-text-secondary">
               {copyFor().blurb(totals.topics, data.themes.length)}
@@ -271,7 +283,7 @@ function HomeView({ onOpenTheme, onHub }) {
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 size-5 text-text-tertiary pointer-events-none" aria-hidden="true" />
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { const v = e.target.value; setQuery(v); if (v.trim().length < 2) setResults(null); }}
             placeholder={`Search all topics — e.g. ${copyFor().search}…`}
             className="w-full h-13 bg-page border border-border-default rounded-xl pl-12 pr-4 py-3.5 text-[16px] text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-brand focus:ring-4 focus:ring-brand/10 transition"
           />
@@ -466,8 +478,8 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
     }
   };
 
-  const topics = data?.topics || [];
-  const progress = data?.progress || {};
+  const topics = useMemo(() => data?.topics || [], [data]);
+  const progress = useMemo(() => data?.progress || {}, [data]);
   const counts = useMemo(() => {
     const c = { read: 0, revised: 0, mastered: 0, due: 0, bySource: {} };
     for (const t of topics) {
@@ -518,7 +530,7 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
               <ArrowLeft className="size-5" />
             </button>
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand">{getMasterSubject().title} Master File</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand">{getMasterSubject().brand && getMasterSubject().brand !== 'default' ? getMasterSubject().brandTitle : `${getMasterSubject().title} Master File`}</p>
               <h1 className="font-display text-[20px] sm:text-[24px] font-semibold text-text-primary truncate leading-tight">{data.theme.title}</h1>
             </div>
             <div className="hidden md:flex items-center gap-3 flex-shrink-0">
@@ -789,10 +801,11 @@ function TopicCard({ topic: t, progress: p, showSource = true, open = true, coll
   const status = p?.status || null;
   const due = isDue(p);
   // "Mains angle" lines are no longer shown — older drafts still have them.
+  const additionalFactLines = (t.additionalFacts || '').split('\n').filter((l) => l.trim() && !/^\s*mains angle\s*:/i.test(l));
   const researchLines = (t.research || '').split('\n').filter((l) => l.trim() && !/^\s*mains angle\s*:/i.test(l));
   const maps = (t.images || []).filter((im) => im.part === 'peripheral');
   const noteImages = (t.images || []).filter((im) => im.part !== 'peripheral');
-  const hasExtras = t.facts?.length > 0 || researchLines.length > 0 || maps.length > 0;
+  const hasExtras = t.facts?.length > 0 || additionalFactLines.length > 0 || researchLines.length > 0 || maps.length > 0;
   // the explanation can be switched off in Admin → Master File Data → Show / hide
   const hasNotes = t.blocks.length > 0 || noteImages.length > 0 || t.pages?.length > 0;
   const hasPyqs = t.pyqCount > 0;
@@ -910,11 +923,30 @@ function TopicCard({ topic: t, progress: p, showSource = true, open = true, coll
                     </ul>
                   </section>
                 )}
+                {additionalFactLines.length > 0 && (
+                  <section className="rounded-xl border border-sky-300/60 bg-gradient-to-br from-sky-50 to-cyan-50/50 px-5 py-4 sm:px-6 dark:border-sky-800/50 dark:from-sky-950/30 dark:to-cyan-950/20">
+                    <p className="flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-[0.16em] text-sky-800 dark:text-sky-300 mb-3">
+                      <span className="grid size-6 place-items-center rounded-md bg-sky-100 text-sky-800 ring-1 ring-sky-700/15 dark:bg-sky-900/50 dark:text-sky-200"><Info className="size-3.5" /></span>
+                      Additional facts
+                    </p>
+                    <div className="space-y-2.5 text-[length:calc(var(--em-fs,17px)-1.5px)] [font-family:var(--em-font,inherit)] text-sky-950/85 leading-[1.7] dark:text-sky-50/85">
+                      {additionalFactLines.map((line, i) => {
+                        const m = fixText(line).match(/^(.{2,40}?):\s+(.*)$/);
+                        return m ? (
+                          <p key={i}>
+                            <span className="inline-block mr-1.5 font-sans text-[11.5px] font-semibold uppercase tracking-wide px-1.5 py-px rounded bg-sky-200/60 text-sky-900 dark:bg-sky-300/15 dark:text-sky-200 align-[2px]">{m[1]}</span>
+                            <BoldText text={m[2]} />
+                          </p>
+                        ) : <p key={i}><BoldText text={fixText(line)} /></p>;
+                      })}
+                    </div>
+                  </section>
+                )}
                 {(researchLines.length > 0 || maps.length > 0) && (
                   <section className="rounded-xl border border-amber-300/50 bg-gradient-to-br from-amber-50 to-orange-50/60 px-5 py-4 sm:px-6 dark:border-amber-800/50 dark:from-amber-950/30 dark:to-orange-950/20">
                     <p className="flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-[0.16em] text-amber-800 dark:text-amber-300 mb-3">
                       <span className="grid size-6 place-items-center rounded-md bg-amber-100 text-amber-800 ring-1 ring-amber-700/15 dark:bg-amber-900/50 dark:text-amber-200"><Newspaper className="size-3.5" /></span>
-                      Additional facts &amp; peripheral knowledge
+                      Peripheral knowledge
                     </p>
                     <div className="space-y-2.5 text-[length:calc(var(--em-fs,17px)-1.5px)] [font-family:var(--em-font,inherit)] text-amber-950/85 leading-[1.7] dark:text-amber-50/85">
                       {researchLines.map((line, i) => {
@@ -1043,6 +1075,13 @@ function PyqsTab({ themeKey, topics, onOpenTopic }) {
 
 // ============================================================================ progress
 
+const ProgressStat = ({ n, label, cls }) => (
+  <div className={`${CARD} px-5 py-4`}>
+    <p className={`text-[30px] font-semibold tabular-nums leading-none ${cls}`}>{n}</p>
+    <p className="mt-2 text-[14px] font-medium text-text-tertiary">{label}</p>
+  </div>
+);
+
 function ProgressTab({ topics, progress, counts, bookmarked, onOpenTopic, onRevise }) {
   const total = topics.length;
   const done = counts.read + counts.revised + counts.mastered;
@@ -1053,20 +1092,13 @@ function ProgressTab({ topics, progress, counts, bookmarked, onOpenTopic, onRevi
     .sort((a, b) => new Date(progress[a._id].nextReviewAt) - new Date(progress[b._id].nextReviewAt))
     .slice(0, 8);
 
-  const Stat = ({ n, label, cls }) => (
-    <div className={`${CARD} px-5 py-4`}>
-      <p className={`text-[30px] font-semibold tabular-nums leading-none ${cls}`}>{n}</p>
-      <p className="mt-2 text-[14px] font-medium text-text-tertiary">{label}</p>
-    </div>
-  );
-
   return (
     <div className="space-y-8">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat n={total - done} label="Not started" cls="text-text-primary" />
-        <Stat n={counts.read} label="Read once" cls="text-status-info-text" />
-        <Stat n={counts.revised} label="Revised" cls="text-status-warning-text" />
-        <Stat n={counts.mastered} label="Mastered" cls="text-status-success-text" />
+        <ProgressStat n={total - done} label="Not started" cls="text-text-primary" />
+        <ProgressStat n={counts.read} label="Read once" cls="text-status-info-text" />
+        <ProgressStat n={counts.revised} label="Revised" cls="text-status-warning-text" />
+        <ProgressStat n={counts.mastered} label="Mastered" cls="text-status-success-text" />
       </div>
 
       {isEconomySubject() && <section className={`${CARD} p-5 sm:p-6 space-y-4`}>
@@ -1231,12 +1263,32 @@ function RevisionDeck({ topics, progress, plain, onStatus, onClose, style }) {
               </div>
               {revealed ? (
                 <div className={`${CARD} p-5 sm:p-6`}>
-                  {(t.blocks.length > 0 || t.images?.length > 0) && <TopicBody blocks={t.blocks} images={t.images} title={t.title} plain={plain} />}
-                  {(t.facts?.length > 0 || t.research) && (
-                    <ul className="mt-4 space-y-2.5 text-[length:var(--em-fs,17px)] [font-family:var(--em-font,inherit)] leading-[1.7] text-text-primary/85">
-                      {[...(t.facts || []), ...(t.research || '').split('\n').filter((l) => l.trim())].map((l, k) => <li key={k} className="flex gap-3"><span aria-hidden className="mt-[0.75em] size-[5px] rounded-full bg-amber-600/70 flex-shrink-0" /><span><BoldText text={fixText(l)} /></span></li>)}
-                    </ul>
-                  )}
+                  {(() => {
+                    const noteImgs = (t.images || []).filter((im) => im.part !== 'peripheral');
+                    const maps = (t.images || []).filter((im) => im.part === 'peripheral');
+                    const afLines = (t.additionalFacts || '').split('\n').filter((l) => l.trim() && !/^\s*mains angle\s*:/i.test(l));
+                    const rLines = (t.research || '').split('\n').filter((l) => l.trim() && !/^\s*mains angle\s*:/i.test(l));
+                    return (
+                      <>
+                        {(t.blocks.length > 0 || noteImgs.length > 0) && <TopicBody blocks={t.blocks} images={noteImgs} title={t.title} plain={plain} />}
+                        {(t.facts?.length > 0 || afLines.length > 0 || rLines.length > 0 || maps.length > 0) && (
+                          <div className="mt-4 space-y-3">
+                            {(t.facts?.length > 0 || afLines.length > 0 || rLines.length > 0) && (
+                              <ul className="space-y-2.5 text-[length:var(--em-fs,17px)] [font-family:var(--em-font,inherit)] leading-[1.7] text-text-primary/85">
+                                {[...(t.facts || []), ...afLines, ...rLines].map((l, k) => <li key={k} className="flex gap-3"><span aria-hidden className="mt-[0.75em] size-[5px] rounded-full bg-amber-600/70 flex-shrink-0" /><span><BoldText text={fixText(l)} /></span></li>)}
+                              </ul>
+                            )}
+                            {maps.map((im) => (
+                              <div key={im.key}>
+                                <TopicImage img={im} />
+                                {im.caption && <p className="-mt-2 text-[13px] text-text-tertiary">{im.caption}</p>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               ) : (
                 <button onClick={() => setRevealed(true)} className="w-full py-12 rounded-2xl border-2 border-dashed border-border-default text-[16px] font-semibold text-text-secondary hover:border-brand hover:text-brand cursor-pointer">
