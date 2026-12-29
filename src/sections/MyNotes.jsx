@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import NoteModal from '../components/study/NoteModal';
+import QuoteText from '../components/study/QuoteText';
 import MatchListsView from './quiz/MatchListsView';
 import {
   listItems, updateNote, deleteItem, markRevised, moveToNotebook, restoreItem, emptyBin,
@@ -802,8 +803,8 @@ function NoteCard({ item, notebooks, notebookName, onPatch, onDelete, onMove, on
       )}
 
       {item.quote && (
-        <blockquote className="font-reading text-sm text-text-primary leading-relaxed border-l-2 border-brand pl-3 whitespace-pre-line">
-          {item.quote}
+        <blockquote className="font-reading text-[15px] text-text-primary leading-relaxed border-l-2 border-brand pl-3">
+          <QuoteText text={item.quote} />
           {item.quoteFrom && <span className="block text-[11px] text-text-tertiary not-italic mt-1">— {item.quoteFrom}</span>}
         </blockquote>
       )}
@@ -989,8 +990,8 @@ function RevisionMode({ items, onExit, onRevised }) {
           <p className="text-[11px] italic text-text-tertiary">Pick an answer to see your note.</p>
         )}
         {!hideExtras && item.quote && (
-          <blockquote className="font-reading text-sm text-text-primary leading-relaxed border-l-2 border-brand pl-3 whitespace-pre-line">
-            {item.quote}
+          <blockquote className="font-reading text-[15px] text-text-primary leading-relaxed border-l-2 border-brand pl-3">
+            <QuoteText text={item.quote} />
           </blockquote>
         )}
         {!hideExtras && item.body && <p className="text-sm text-text-secondary leading-relaxed whitespace-pre-line bg-sunken rounded-lg px-3 py-2">{item.body}</p>}
