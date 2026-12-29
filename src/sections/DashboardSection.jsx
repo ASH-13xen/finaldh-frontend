@@ -23,6 +23,8 @@ import AdminToppersCopy from './AdminToppersCopy';
 import MyNotes from './MyNotes';
 import EconomyMaster from './EconomyMaster';
 import AdminEconomyMaster from './AdminEconomyMaster';
+import TestNotes from './TestNotes';
+import AdminTestNotes from './AdminTestNotes';
 import TdhResearch from './TdhResearch';
 import AdminTdhResearch from './AdminTdhResearch';
 import ComingSoon from './ComingSoon';
@@ -111,6 +113,14 @@ export default function DashboardSection({ user, onLogout, activeTab, setActiveT
 
         {activeTab === 'admin_economy_master' && (
           <AdminEconomyMaster />
+        )}
+
+        {activeTab === 'test_notes' && (
+          <TestNotes />
+        )}
+
+        {activeTab === 'admin_test_notes' && user?.isAdmin && (
+          <AdminTestNotes />
         )}
 
         {activeTab === 'pyq_tdh' && (
