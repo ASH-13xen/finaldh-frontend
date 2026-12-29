@@ -1,9 +1,28 @@
-// Fetch wrapper for /api/economy — the Economy Master File. Throws Error(message) on non-2xx,
-// same as studyApi.js.
+// Fetch wrapper for the Master Files: /api/economy for Economy, /api/master/<subject> for the
+// others (same API). Throws Error(message) on non-2xx, same as studyApi.js.
+//
+// The Master File hub shows one subject at a time, so the subject is module state: the hub calls
+// setMasterSubject() before rendering a subject, and every helper below (and every component
+// that uses them — topic PYQs, source pages, the admin screen) follows it.
+
+let subject = { key: 'economy', title: 'Economy' };
+export const setMasterSubject = (s) => { subject = { key: s?.key || 'economy', title: s?.title || 'Economy' }; };
+export const getMasterSubject = () => subject;
+export const isEconomySubject = () => subject.key === 'economy';
+const base = () => (subject.key === 'economy' ? '/api/economy' : `/api/master/${encodeURIComponent(subject.key)}`);
+
+/** The hub: every subject with its counts. `topic` asks which subject a topic belongs to. */
+export const listMasterSubjects = async ({ topic } = {}) => {
+  const token = localStorage.getItem('token');
+  const res = await fetch(`/api/master/subjects${topic ? `?topic=${encodeURIComponent(topic)}` : ''}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+};
 
 const request = async (path, { method = 'GET', body, form } = {}) => {
   const token = localStorage.getItem('token');
-  const res = await fetch(`/api/economy${path}`, {
+  const res = await fetch(`${base()}${path}`, {
     method,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -34,7 +53,14 @@ export const checkPyq = (id, key) => request(`/pyqs/${id}/check`, { method: 'POS
 export const searchTopics = (q) => request(`/search${qs({ q })}`);
 export const getRevision = () => request('/revision');
 export const setProgress = (topicId, status) => request(`/progress/${topicId}`, { method: 'PUT', body: { status } });
-export const sourcePageUrl = (page) => `/api/economy/source-page/${page}`;
+export const sourcePageUrl = (page) => `${base()}/source-page/${page}`;
+/** A topic diagram as an object URL (fetched with the login header; revoke it when done). */
+export const fetchTopicImage = async (key) => {
+  const token = localStorage.getItem('token');
+  const res = await fetch(`${base()}/images/${encodeURIComponent(key)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) throw new Error(`Image failed (${res.status})`);
+  return URL.createObjectURL(await res.blob());
+};
 
 export const adminStatus = () => request('/admin/status');
 export const adminListTopics = (params = {}) => request(`/admin/topics${qs(params)}`);
