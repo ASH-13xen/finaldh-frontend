@@ -10,12 +10,13 @@ import BookmarkButton from '../components/study/BookmarkButton';
 import NoteModal from '../components/study/NoteModal';
 import QuoteText from '../components/study/QuoteText';
 import SelectionToNote from '../components/study/SelectionToNote';
-import TopicBody, { KeyTerms } from '../components/economy/TopicBody';
+import TopicBody, { KeyTerms, TopicImage } from '../components/economy/TopicBody';
 import { fixText, topicTitle } from '../lib/economyText';
 import { useReadingFont } from '../components/tdh/reader/readerPrefs';
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '../components/tdh/ui/sheet';
 import SourcePageModal from '../components/economy/SourcePageModal';
 import TopicPyqsModal, { PyqEdgeTab } from '../components/economy/TopicPyqs';
+import PyqHeatmap from '../components/economy/PyqHeatmap';
 import PyqTrends from '../components/economy/PyqTrends';
 import QuizRunner from './quiz/QuizRunner';
 import QuizSummary from './quiz/QuizSummary';
@@ -89,7 +90,8 @@ const SOURCE_FULL = { forum: 'Forum notes', partB: 'Part B notes', vision: 'Visi
 const sourceRank = (s) => { const i = SOURCE_ORDER.indexOf(s); return i < 0 ? 99 : i; };
 const testLabel = (ref) => (ref ? ref.replace(/^TEST\s*-?\s*/i, 'Test ') : '');
 // Grouping / label for a topic: its notes set for Economy, its test for the other subjects.
-const groupOf = (t) => (isEconomySubject() ? t.source : t.testRef || '');
+// Geography notes also carry a sub-theme ("1.1 Universe and Solar System"), which reads better than the test.
+const groupOf = (t) => (isEconomySubject() ? t.source : t.section || t.testRef || '');
 const groupLabel = (g) => (isEconomySubject() ? SOURCE_FULL[g] || SOURCE_LABEL[g] : testLabel(g) || 'Notes');
 const srcLabel = (t) => (isEconomySubject() ? SOURCE_LABEL[t.source] : testLabel(t.testRef));
 const sortForReading = (list) => (!isEconomySubject() ? [...list].sort((a, b) => a.order - b.order) : [...list].sort((a, b) =>
@@ -186,6 +188,7 @@ const SUBJECT_COPY = {
   economy: { blurb: (n, c) => `${n} topics across ${c} syllabus chapters — Forum, Part B and Vision notes merged chapter by chapter, with our own research on every topic.`, search: 'SDF, Phillips curve, FRBM' },
   polity: { blurb: (n, c) => `${n} topics across ${c} themes — test notes arranged theme by theme, with the answer to every question.`, search: 'Preamble, Article 356, Anti-defection' },
   environment: { blurb: (n, c) => `${n} topics across ${c} themes — test notes arranged theme by theme, with the answer to every question.`, search: 'Keeling curve, Ramsar, wet-bulb' },
+  geography: { blurb: (n, c) => `${n} topics across ${c} themes — test notes arranged by sub-theme, with maps, tables, peripheral knowledge and UPSC PYQs.`, search: 'Coriolis, Karewas, mica' },
 };
 const copyFor = () => SUBJECT_COPY[getMasterSubject().key] || { blurb: (n, c) => `${n} topics across ${c} themes.`, search: 'any topic' };
 
@@ -338,7 +341,7 @@ function HomeView({ onOpenTheme, onHub }) {
         </div>
       )}
 
-      {econ && <PyqTrends admin={data.admin} onOpenTheme={onOpenTheme} />}
+      <PyqTrends admin={data.admin} onOpenTheme={onOpenTheme} />
 
       <section className="space-y-4">
         <div className="flex items-end justify-between gap-3">
@@ -488,6 +491,7 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
     return true;
   }), [ordered, progress, source, show]);
 
+  const sectionOrder = useMemo(() => [...new Set(ordered.map((t) => t.section).filter(Boolean))], [ordered]);
   const bookmarked = useMemo(() => topics.filter((t) => bookmarks.isBookmarked(emRef(t._id))), [topics, bookmarks]);
 
   if (error) {
@@ -610,6 +614,7 @@ function ThemeView({ themeKey, initialTab, focus, onBack }) {
 
         {tab === 'topics' && (
           <div className="space-y-5">
+            {data.pyqMix?.length > 0 && !source && show === 'all' && <PyqHeatmap mix={data.pyqMix} order={sectionOrder} onOpenTopic={scrollToTopic} />}
             {visible.length === 0 && <p className="text-[15px] text-text-tertiary text-center py-12">Nothing matches these filters.</p>}
             {visible.length > 0 && (source || show !== 'all') && <p className="text-[14px] text-text-tertiary">{visible.length} of {topics.length} topics</p>}
             {visible.map((t, i) => (
@@ -774,12 +779,22 @@ function SourceDivider({ source, total, done, first }) {
   );
 }
 
+// **bold** in the peripheral knowledge lines (Word-file subjects keep it)
+const BoldText = ({ text }) => text.split(/\*\*([^*]+)\*\*/).map((part, i) => (i % 2 ? <strong key={i} className="font-semibold">{part}</strong> : part));
+
+// Tags that are only years (Geography) share one chip: "Asked in 1999, 2002, 2015".
+const askedIn = (tags) => (tags.length > 1 && tags.every((x) => /^\d{4}$/.test(x)) ? [[...tags].sort().join(', ')] : tags);
+
 function TopicCard({ topic: t, progress: p, showSource = true, open = true, collapsible = false, onToggleOpen, plain, bookmarked, onBookmark, onStatus, onNote, onOpenPage }) {
   const status = p?.status || null;
   const due = isDue(p);
   // "Mains angle" lines are no longer shown — older drafts still have them.
   const researchLines = (t.research || '').split('\n').filter((l) => l.trim() && !/^\s*mains angle\s*:/i.test(l));
-  const hasExtras = t.facts?.length > 0 || researchLines.length > 0;
+  const maps = (t.images || []).filter((im) => im.part === 'peripheral');
+  const noteImages = (t.images || []).filter((im) => im.part !== 'peripheral');
+  const hasExtras = t.facts?.length > 0 || researchLines.length > 0 || maps.length > 0;
+  // the explanation can be switched off in Admin → Master File Data → Show / hide
+  const hasNotes = t.blocks.length > 0 || noteImages.length > 0 || t.pages?.length > 0;
   const hasPyqs = t.pyqCount > 0;
   const [pyqsOpen, setPyqsOpen] = useState(false);
   const closePyqs = useCallback(() => setPyqsOpen(false), []);
@@ -839,7 +854,7 @@ function TopicCard({ topic: t, progress: p, showSource = true, open = true, coll
           <div className="flex flex-wrap items-center gap-1.5 mt-2">
             {showSource && srcLabel(t) && <span className="text-[12px] font-semibold uppercase tracking-[0.1em] px-2 py-0.5 rounded-md bg-sunken text-text-tertiary">{srcLabel(t)}</span>}
             {t.answer && <span className="text-[12.5px] font-semibold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-900 ring-1 ring-teal-700/15 dark:bg-teal-950/50 dark:text-teal-100 dark:ring-teal-300/15" title="The answer to this test question">Answer ({t.answer})</span>}
-            {t.pyqTags.map((tag) => (
+            {askedIn(t.pyqTags).map((tag) => (
               <span key={tag} className="inline-flex items-center gap-1 text-[12.5px] font-bold px-2.5 py-0.5 rounded-md bg-amber-300 text-indigo-950"><Target className="size-3.5" />Asked in {tag}</span>
             ))}
             {hasPyqs && (
@@ -847,6 +862,11 @@ function TopicCard({ topic: t, progress: p, showSource = true, open = true, coll
                 {t.pyqCount} PYQ{t.pyqCount > 1 ? 's' : ''} →
               </button>
             )}
+            {hasPyqs && t.pyqTypes && ['conceptual', 'factual'].map((k) => t.pyqTypes[k] > 0 && (
+              <span key={k} className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[12.5px] font-medium text-text-secondary ring-1 ring-border-default">
+                <i aria-hidden className={cn('size-2.5 rounded-[3px]', k === 'conceptual' ? 'bg-indigo-600 dark:bg-indigo-500' : 'bg-amber-600 dark:bg-amber-500')} />{t.pyqTypes[k]} {k}
+              </span>
+            ))}
             {status && <span className={`text-[12.5px] font-semibold px-2 py-0.5 rounded-md border ${STATUS[status].cls}`}>{STATUS[status].label}</span>}
             {due && <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold px-2 py-0.5 rounded-md bg-status-warning-bg text-status-warning-text"><Clock className="size-3.5" />Revise today</span>}
           </div>
@@ -859,11 +879,12 @@ function TopicCard({ topic: t, progress: p, showSource = true, open = true, coll
 
       {open && (
         <>
-          <div className={cn('px-4 sm:px-6 sm:pl-[4.75rem] pb-5 lg:grid lg:gap-6', hasExtras ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]' : 'lg:grid-cols-[minmax(0,1fr)_260px] xl:gap-12')}>
-            <SelectionToNote onAdd={(text) => onNote(text)}>
-              <TopicBody blocks={t.blocks} images={t.images} title={t.title} plain={plain} onOpenPage={t.pages?.length ? onOpenPage : undefined} className={hasExtras ? "" : "max-w-[78ch]"} />
+          <div className={cn('px-4 sm:px-6 sm:pl-[4.75rem] pb-5 lg:grid lg:gap-6', hasExtras && !hasNotes ? 'lg:grid-cols-1' : hasExtras ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]' : 'lg:grid-cols-[minmax(0,1fr)_260px] xl:gap-12')}>
+            {(hasNotes || !hasExtras) && <SelectionToNote onAdd={(text) => onNote(text)}>
+              {hasNotes && <TopicBody blocks={t.blocks} images={noteImages} title={t.title} plain={plain} onOpenPage={t.pages?.length ? onOpenPage : undefined} pyqYears={t.pyqYears} onOpenPyqs={hasPyqs ? () => setPyqsOpen(true) : undefined} className={hasExtras ? "" : "max-w-[78ch]"} />}
+              {!hasNotes && hasPyqs && <button type="button" onClick={() => setPyqsOpen(true)} className={PRIMARY_BTN}><Target className="size-4" />Try the {t.pyqCount} PYQ{t.pyqCount > 1 ? 's' : ''} on this topic</button>}
               <div className={hasExtras ? '' : 'max-w-[78ch]'}><KeyTerms blocks={t.blocks} /></div>
-            </SelectionToNote>
+            </SelectionToNote>}
 
             {!hasExtras && (
               <aside className="hidden lg:flex flex-col gap-2 self-start rounded-xl border border-border-default bg-page/50 p-3.5">
@@ -889,7 +910,7 @@ function TopicCard({ topic: t, progress: p, showSource = true, open = true, coll
                     </ul>
                   </section>
                 )}
-                {researchLines.length > 0 && (
+                {(researchLines.length > 0 || maps.length > 0) && (
                   <section className="rounded-xl border border-amber-300/50 bg-gradient-to-br from-amber-50 to-orange-50/60 px-5 py-4 sm:px-6 dark:border-amber-800/50 dark:from-amber-950/30 dark:to-orange-950/20">
                     <p className="flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-[0.16em] text-amber-800 dark:text-amber-300 mb-3">
                       <span className="grid size-6 place-items-center rounded-md bg-amber-100 text-amber-800 ring-1 ring-amber-700/15 dark:bg-amber-900/50 dark:text-amber-200"><Newspaper className="size-3.5" /></span>
@@ -897,15 +918,21 @@ function TopicCard({ topic: t, progress: p, showSource = true, open = true, coll
                     </p>
                     <div className="space-y-2.5 text-[length:calc(var(--em-fs,17px)-1.5px)] [font-family:var(--em-font,inherit)] text-amber-950/85 leading-[1.7] dark:text-amber-50/85">
                       {researchLines.map((line, i) => {
-                        const m = fixText(line).match(/^([^:]{2,24}):\s*(.*)$/);
+                        const m = fixText(line).match(/^(.{2,40}?):\s+(.*)$/);
                         return m ? (
                           <p key={i}>
                             <span className="inline-block mr-1.5 font-sans text-[11.5px] font-semibold uppercase tracking-wide px-1.5 py-px rounded bg-amber-200/60 text-amber-900 dark:bg-amber-300/15 dark:text-amber-200 align-[2px]">{m[1]}</span>
-                            {m[2]}
+                            <BoldText text={m[2]} />
                           </p>
-                        ) : <p key={i}>{fixText(line)}</p>;
+                        ) : <p key={i}><BoldText text={fixText(line)} /></p>;
                       })}
                     </div>
+                    {maps.map((im) => (
+                      <div key={im.key}>
+                        <TopicImage img={im} />
+                        {im.caption && <p className="-mt-2 text-[13px] text-amber-900/70 dark:text-amber-100/70">{im.caption}</p>}
+                      </div>
+                    ))}
                   </section>
                 )}
                 {t.extrasStatus === 'draft' && <p className="px-1 text-[13px] font-semibold text-status-warning-text">Admin preview — these add-ons are still a draft.</p>}
@@ -1204,7 +1231,12 @@ function RevisionDeck({ topics, progress, plain, onStatus, onClose, style }) {
               </div>
               {revealed ? (
                 <div className={`${CARD} p-5 sm:p-6`}>
-                  <TopicBody blocks={t.blocks} images={t.images} title={t.title} plain={plain} />
+                  {(t.blocks.length > 0 || t.images?.length > 0) && <TopicBody blocks={t.blocks} images={t.images} title={t.title} plain={plain} />}
+                  {(t.facts?.length > 0 || t.research) && (
+                    <ul className="mt-4 space-y-2.5 text-[length:var(--em-fs,17px)] [font-family:var(--em-font,inherit)] leading-[1.7] text-text-primary/85">
+                      {[...(t.facts || []), ...(t.research || '').split('\n').filter((l) => l.trim())].map((l, k) => <li key={k} className="flex gap-3"><span aria-hidden className="mt-[0.75em] size-[5px] rounded-full bg-amber-600/70 flex-shrink-0" /><span><BoldText text={fixText(l)} /></span></li>)}
+                    </ul>
+                  )}
                 </div>
               ) : (
                 <button onClick={() => setRevealed(true)} className="w-full py-12 rounded-2xl border-2 border-dashed border-border-default text-[16px] font-semibold text-text-secondary hover:border-brand hover:text-brand cursor-pointer">

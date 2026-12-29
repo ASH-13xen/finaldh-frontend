@@ -20,6 +20,22 @@ export const listMasterSubjects = async ({ topic } = {}) => {
   return data;
 };
 
+/** Create a new subject in the Master File hub (admin only). */
+export const adminCreateMasterSubject = async ({ title, blurb, color }) => {
+  const token = localStorage.getItem('token');
+  const res = await fetch('/api/master/subjects', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ title, blurb, color }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+};
+
 const request = async (path, { method = 'GET', body, form } = {}) => {
   const token = localStorage.getItem('token');
   const res = await fetch(`${base()}${path}`, {
@@ -63,6 +79,9 @@ export const fetchTopicImage = async (key) => {
 };
 
 export const adminStatus = () => request('/admin/status');
+/** Which parts of this subject's Master File are shown: { total, visible, parts: [{ key, label, hint, on, topics }] } */
+export const adminGetVisibility = () => request('/admin/visibility');
+export const adminSetVisibility = (patch) => request('/admin/visibility', { method: 'PUT', body: patch });
 export const adminListTopics = (params = {}) => request(`/admin/topics${qs(params)}`);
 export const adminUpdateTopic = (id, patch) => request(`/admin/topics/${id}`, { method: 'PATCH', body: patch });
 export const adminAiExtras = (id) => request(`/admin/topics/${id}/ai-extras`, { method: 'POST' });
@@ -86,3 +105,15 @@ export const adminUploadSourcePdf = (file) => {
   form.append('file', file);
   return request('/admin/source-pdf', { method: 'POST', form });
 };
+export const adminUploadDocxBundle = ({ files = {}, options = {} }) => {
+  const form = new FormData();
+  for (const k of ['notes', 'peripheral', 'pyqsArranged', 'pyqsCompilation']) {
+    if (files[k]) form.append(k, files[k]);
+  }
+  for (const [k, v] of Object.entries(options)) {
+    if (v !== undefined && v !== null) form.append(k, String(v));
+  }
+  return request('/admin/upload-docx', { method: 'POST', form });
+};
+export const adminGetUploadDocxStatus = () => request('/admin/upload-docx');
+export const adminStopUploadDocx = () => request('/admin/upload-docx/stop', { method: 'POST' });

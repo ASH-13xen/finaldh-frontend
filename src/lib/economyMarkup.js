@@ -3,6 +3,8 @@
 //   - text            bullet (2 spaces of indent per level before the dash)
 //   text              paragraph
 //   # text            sub-heading
+//   @trap text        line of a box: @context, @trap, @value, @pyq or @caption
+//   | a | b |         table row ( |! a | b | for the header row )
 //
 // Inside a line:  **bold**   {g:green highlight}  {c:cyan}  {y:yellow}   [ok] ✅   [no] ❌
 // Bold can sit inside a highlight: {g:**SDF** is collateral-free}
@@ -20,7 +22,9 @@ const spanToText = (s) => {
 
 export const blocksToText = (blocks = []) => blocks
   .map((b) => {
+    if (b.cells?.length) return `|${b.heading ? '!' : ''} ${b.cells.map((c) => c.spans.map(spanToText).join('')).join(' | ')} |`;
     const body = b.spans.map(spanToText).join('');
+    if (b.box) return `@${b.box} ${body}`;
     if (b.heading) return `# ${body}`;
     return `${'  '.repeat(b.level || 0)}${b.glyph ? '- ' : ''}${body}`;
   })
@@ -62,6 +66,10 @@ export const textToBlocks = (text = '') => text
   .split('\n')
   .filter((l) => l.trim())
   .map((raw) => {
+    const row = raw.trim().match(/^\|(!?)\s(.*)\|$/);
+    if (row) return { level: 0, glyph: null, heading: !!row[1], spans: [], cells: row[2].split('|').map((c) => ({ spans: parseInline(c.trim()) })) };
+    const box = raw.match(/^\s*@(context|trap|value|pyq|caption)\s+(.*)$/);
+    if (box) return { level: 0, glyph: null, heading: false, box: box[1], spans: parseInline(box[2]) };
     if (/^\s*#\s+/.test(raw)) return { level: 0, glyph: null, heading: true, spans: parseInline(raw.replace(/^\s*#\s+/, '')) };
     const indent = raw.match(/^ */)[0].length;
     const rest = raw.slice(indent);
@@ -73,8 +81,9 @@ export const textToBlocks = (text = '') => text
       spans: parseInline(bullet ? rest.replace(/^[-•]\s+/, '') : rest),
     };
   })
-  .filter((b) => b.spans.length);
+  .filter((b) => b.spans.length || b.cells);
 
 export const blocksPlainText = (blocks = []) => blocks
-  .map((b) => b.spans.map((s) => (s.m === 'ok' ? '✅' : s.m === 'no' ? '❌' : s.t)).join(''))
+  .map((b) => (b.cells?.length ? b.cells.flatMap((c, i) => (i ? [{ t: ' | ' }, ...c.spans] : c.spans)) : b.spans)
+    .map((s) => (s.m === 'ok' ? '✅' : s.m === 'no' ? '❌' : s.t)).join(''))
   .join('\n');
