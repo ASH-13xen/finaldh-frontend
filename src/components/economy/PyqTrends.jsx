@@ -67,12 +67,13 @@ export default function PyqTrends({ admin, onOpenTheme }) {
       r.last = Math.max(0, ...kinds.flatMap((k) => Object.keys(c.types[k].years).map(Number)));
       return r;
     });
-    const years = Array.from({ length: stats.lastYear - stats.firstYear + 1 }, (_, i) => {
+    const hasYears = stats.firstYear != null && stats.lastYear != null;
+    const years = hasYears ? Array.from({ length: stats.lastYear - stats.firstYear + 1 }, (_, i) => {
       const y = stats.firstYear + i;
       const sum = (k) => stats.chapters.reduce((a, c) => a + (c.types[k].years[y] || 0), 0);
       const o = { y, conceptual: sum('conceptual'), factual: sum('factual') };
       return { ...o, n: kinds.reduce((a, k) => a + o[k], 0), on: inScope(y) };
-    });
+    }) : [];
     const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
     const placed = rows.filter((r) => r.key).sort((a, b) => b.n - a.n || a.order - b.order);
     return {
@@ -99,7 +100,7 @@ export default function PyqTrends({ admin, onOpenTheme }) {
           <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.14em] text-text-tertiary"><Target className="size-3.5" aria-hidden="true" />What UPSC asks</p>
           <h2 className="mt-1 font-display text-[22px] font-semibold leading-tight text-text-primary sm:text-[26px]">Prelims {getMasterSubject().title} questions by {unit}</h2>
           <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-text-secondary">
-            <span><b className="tabular-nums text-text-primary">{view.total}</b> question{view.total === 1 ? '' : 's'} · {year || `${view.from}–${stats.lastYear}`}</span>
+            <span><b className="tabular-nums text-text-primary">{view.total}</b> question{view.total === 1 ? '' : 's'} · {year || (view.years.length ? `${view.from}–${stats.lastYear}` : 'all years')}</span>
             {KINDS.map((k) => (
               <span key={k} className="inline-flex items-center gap-1.5"><i aria-hidden className={`size-3 rounded-[3px] ${BAR[k]}`} />{k === 'conceptual' ? 'Conceptual' : 'Factual'} <b className="tabular-nums text-text-primary">{view[k]}</b> ({pct(view[k], both)}%)</span>
             ))}
@@ -111,7 +112,7 @@ export default function PyqTrends({ admin, onOpenTheme }) {
         </div>
       </header>
 
-      <div className="border-y border-border-default bg-page/50 px-3 pt-3 pb-2 sm:px-4">
+      {view.years.length > 0 && <div className="border-y border-border-default bg-page/50 px-3 pt-3 pb-2 sm:px-4">
         <div className="flex min-h-7 items-center justify-between gap-3 px-2 text-[13.5px] text-text-secondary">
           <p role="status">
             {read ? <><b className="text-text-primary">{read.y}</b> · {read.n ? `${read.n} question${read.n === 1 ? '' : 's'}` : 'none asked'}{type === 'both' && read.n > 0 ? ` (${read.conceptual} conceptual, ${read.factual} factual)` : ''}</> : 'Questions each year. Tap a year to see only that paper.'}
@@ -141,7 +142,7 @@ export default function PyqTrends({ admin, onOpenTheme }) {
             ))}
           </div>
         </div>
-      </div>
+      </div>}
 
       <div className="px-3 py-3 sm:px-4">
         <ol>

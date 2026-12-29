@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import LoadingSpinner from '../components/LoadingSpinner';
 import TopicBody from '../components/economy/TopicBody';
 import { blocksToText, textToBlocks } from '../lib/economyMarkup';
@@ -7,14 +7,14 @@ import {
   adminThemeAiExtras, adminStopThemeAiExtras, adminAiExtrasJobs, adminPublishThemeExtras, adminImport, adminUploadSourcePdf, SOURCE_LABEL,
   adminListPyqs, adminPlacePyq, adminStartPyqTagging, adminStopPyqTagging, adminPyqTagging,
   adminGetVisibility, adminSetVisibility,
-  adminCreateMasterSubject, adminUploadDocxBundle, adminGetUploadDocxStatus, adminStopUploadDocx,
+  adminCreateMasterSubject, adminCreateMasterBrand, adminUploadDocxBundle, adminGetUploadDocxStatus, adminStopUploadDocx,
   listMasterSubjects, setMasterSubject, getMasterSubject,
 } from '../lib/economyApi';
 
 // ---------------------------------------------------------------------------
-// Admin → Economy Data. Load the parsed Master File, publish themes, link them to Question
-// Bank PYQs, fix anything the parser got wrong, and add the "Conceptual depth" / "Additional
-// facts & peripheral knowledge" extras (hand-written or AI-drafted, then published per topic).
+// Admin → Master File Data. Load the parsed Master File, publish themes, link them to Question
+// Bank PYQs, fix anything the parser got wrong, and add the "Conceptual depth", "Additional facts"
+// and "Peripheral knowledge" boxes (hand-written or AI-drafted, then published per topic).
 // PYQs tab: place Economy Question Bank PYQs under topics (AI first, then review by hand).
 // Since the Master File hub this is "Master File Data": the subject switch on top picks which
 // subject's Master File is being edited (the PYQs tab is Economy-only).
@@ -27,27 +27,41 @@ const btnGhost = `${btn} border border-border-default text-text-secondary hover:
 const input = 'w-full bg-surface border border-border-default rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-brand';
 
 const ADMIN_SUBJECT_KEY = 'admin_master_subject';
+const ADMIN_BRAND_KEY = 'admin_master_brand';
 
 const SUBJECT_COLORS = ['teal', 'emerald', 'sky', 'amber', 'rose', 'violet'];
+const brandsOf = (s) => (Array.isArray(s?.brands) && s.brands.length ? s.brands : [{
+  key: 'default', title: s.title, blurb: s.blurb || '', color: s.color || '', isDefault: true,
+  themeCount: s.themeCount, publishedCount: s.publishedCount, topicCount: s.topicCount, done: s.done, due: s.due,
+}]);
 
 export default function AdminEconomyMaster() {
   const [subjects, setSubjects] = useState(null);
   const [current, setCurrent] = useState(null);
+  const [currentBrand, setCurrentBrand] = useState(null);
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
   const [newSub, setNewSub] = useState({ title: '', blurb: '', color: 'teal' });
   const [creating, setCreating] = useState(false);
   const [createErr, setCreateErr] = useState('');
+  const [addingBrand, setAddingBrand] = useState(false);
+  const [newBrand, setNewBrand] = useState({ title: '', blurb: '', color: 'amber' });
+  const [creatingBrand, setCreatingBrand] = useState(false);
+  const [brandErr, setBrandErr] = useState('');
 
-  const loadSubjects = useCallback((preferKey) => (
+  const loadSubjects = useCallback((preferSubjectKey, preferBrandKey) => (
     listMasterSubjects()
       .then((d) => {
         setSubjects(d.subjects);
-        const saved = preferKey || (() => { try { return sessionStorage.getItem(ADMIN_SUBJECT_KEY); } catch { return null; } })();
-        const pick = d.subjects.find((x) => x.key === saved) || d.subjects[0];
-        if (pick) {
-          setMasterSubject(pick);
-          setCurrent(pick);
+        const savedS = preferSubjectKey || (() => { try { return sessionStorage.getItem(ADMIN_SUBJECT_KEY); } catch { return null; } })();
+        const pickS = d.subjects.find((x) => x.key === savedS) || d.subjects[0];
+        if (pickS) {
+          const bList = brandsOf(pickS);
+          const savedB = preferBrandKey || (() => { try { return sessionStorage.getItem(ADMIN_BRAND_KEY); } catch { return null; } })();
+          const pickB = bList.find((b) => b.key === savedB) || bList[0];
+          setMasterSubject(pickS, pickB);
+          setCurrent(pickS);
+          setCurrentBrand(pickB);
         }
       })
       .catch((e) => setError(e.message))
@@ -56,9 +70,22 @@ export default function AdminEconomyMaster() {
   useEffect(() => { loadSubjects(); }, [loadSubjects]);
 
   const choose = (subj) => {
-    setMasterSubject(subj);
-    try { sessionStorage.setItem(ADMIN_SUBJECT_KEY, subj.key); } catch { /* private mode */ }
+    const pickB = brandsOf(subj)[0];
+    setMasterSubject(subj, pickB);
+    try {
+      sessionStorage.setItem(ADMIN_SUBJECT_KEY, subj.key);
+      sessionStorage.setItem(ADMIN_BRAND_KEY, pickB.key);
+    } catch { /* private mode */ }
+    setAddingBrand(false);
+    setBrandErr('');
     setCurrent(subj);
+    setCurrentBrand(pickB);
+  };
+
+  const chooseBrand = (brand) => {
+    setMasterSubject(current, brand);
+    try { sessionStorage.setItem(ADMIN_BRAND_KEY, brand.key); } catch { /* private mode */ }
+    setCurrentBrand(brand);
   };
 
   const createSubject = async (e) => {
@@ -70,7 +97,7 @@ export default function AdminEconomyMaster() {
       const { subject } = await adminCreateMasterSubject(newSub);
       setNewSub({ title: '', blurb: '', color: 'teal' });
       setAdding(false);
-      await loadSubjects(subject.key);
+      await loadSubjects(subject.key, 'default');
     } catch (err) {
       setCreateErr(err.message);
     } finally {
@@ -78,13 +105,38 @@ export default function AdminEconomyMaster() {
     }
   };
 
+  const createBrand = async (e) => {
+    e.preventDefault();
+    if (!newBrand.title.trim() || !current) return;
+    setCreatingBrand(true);
+    setBrandErr('');
+    try {
+      const { brand } = await adminCreateMasterBrand(current.key, newBrand);
+      setNewBrand({ title: '', blurb: '', color: 'amber' });
+      setAddingBrand(false);
+      try { sessionStorage.setItem(ADMIN_BRAND_KEY, brand.key); } catch { /* private mode */ }
+      await loadSubjects(current.key, brand.key);
+    } catch (err) {
+      setBrandErr(err.message);
+    } finally {
+      setCreatingBrand(false);
+    }
+  };
+
+  const currentKey = current?.key;
+  const currentBrandKey = currentBrand?.key;
+  const handleChanged = useCallback(() => {
+    if (currentKey) loadSubjects(currentKey, currentBrandKey);
+  }, [loadSubjects, currentKey, currentBrandKey]);
+
   if (error) return <div className="max-w-6xl mx-auto p-6 text-sm text-status-danger-text">{error}</div>;
-  if (!subjects || !current) return <div className="py-24 flex justify-center"><LoadingSpinner /></div>;
+  if (!subjects || !current || !currentBrand) return <div className="py-24 flex justify-center"><LoadingSpinner /></div>;
+  const brandList = brandsOf(current);
   return (
     <>
       <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 -mb-2 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-text-tertiary mr-1">Master File</span>
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-text-tertiary mr-1">Subject</span>
           {subjects.map((x) => (
             <button
               key={x.key}
@@ -101,6 +153,27 @@ export default function AdminEconomyMaster() {
             className="h-9 px-3.5 rounded-full text-[13px] font-semibold border border-dashed border-brand/60 text-brand hover:bg-accent-soft-bg cursor-pointer"
           >
             {adding ? 'Cancel' : '+ New subject'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-text-tertiary mr-1">Master File</span>
+          {brandList.map((b) => (
+            <button
+              key={b.key}
+              onClick={() => chooseBrand(b)}
+              aria-pressed={currentBrand.key === b.key}
+              className={`h-8 px-3 rounded-full text-[12.5px] font-semibold border cursor-pointer ${currentBrand.key === b.key ? 'bg-ink-900 text-paper-0 border-ink-900 dark:bg-teal-500/25 dark:text-teal-100 dark:border-teal-400/50' : 'bg-surface text-text-secondary border-border-default hover:border-brand/50'}`}
+            >
+              {b.isDefault ? `Default (${current.title})` : b.title} <span className="opacity-70 tabular-nums">· {b.topicCount}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => { setAddingBrand((v) => !v); setBrandErr(''); }}
+            className="h-8 px-3 rounded-full text-[12.5px] font-semibold border border-dashed border-brand/60 text-brand hover:bg-accent-soft-bg cursor-pointer"
+          >
+            {addingBrand ? 'Cancel' : `+ Add brand inside ${current.title}`}
           </button>
         </div>
 
@@ -143,8 +216,48 @@ export default function AdminEconomyMaster() {
             {createErr && <p className="sm:col-span-12 text-xs text-status-danger-text">{createErr}</p>}
           </form>
         )}
+
+        {addingBrand && (
+          <form onSubmit={createBrand} className={`${card} grid sm:grid-cols-12 gap-3 items-end`}>
+            <label className="sm:col-span-4 space-y-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-text-tertiary">Brand / Master File name</span>
+              <input
+                className={input}
+                placeholder={`e.g. Vajiram ${current.title} Master File`}
+                value={newBrand.title}
+                onChange={(e) => setNewBrand((s) => ({ ...s, title: e.target.value }))}
+                required
+              />
+            </label>
+            <label className="sm:col-span-5 space-y-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-text-tertiary">Short description (optional)</span>
+              <input
+                className={input}
+                placeholder="e.g. Vajiram & Ravi test series notes with diagrams and PYQs"
+                value={newBrand.blurb}
+                onChange={(e) => setNewBrand((s) => ({ ...s, blurb: e.target.value }))}
+              />
+            </label>
+            <label className="sm:col-span-1 space-y-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-text-tertiary">Tint</span>
+              <select
+                className={input}
+                value={newBrand.color}
+                onChange={(e) => setNewBrand((s) => ({ ...s, color: e.target.value }))}
+              >
+                {SUBJECT_COLORS.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            <div className="sm:col-span-2">
+              <button type="submit" disabled={creatingBrand || !newBrand.title.trim()} className={`${btnPrimary} w-full h-[38px]`}>
+                {creatingBrand ? 'Adding…' : 'Add Master File'}
+              </button>
+            </div>
+            {brandErr && <p className="sm:col-span-12 text-xs text-status-danger-text">{brandErr}</p>}
+          </form>
+        )}
       </div>
-      <AdminSubject key={current.key} onSubjectsChanged={() => loadSubjects(current.key)} />
+      <AdminSubject key={`${current.key}::${currentBrand.key}`} onSubjectsChanged={handleChanged} />
     </>
   );
 }
@@ -161,17 +274,21 @@ function AdminSubject({ onSubjectsChanged }) {
   }).catch((e) => setError(e.message)), []);
   useEffect(() => { reload(); }, [reload]);
 
+  const refreshAll = useCallback(() => { reload(); onSubjectsChanged?.(); }, [reload, onSubjectsChanged]);
+
   if (error) return <div className="max-w-6xl mx-auto p-6 text-sm text-status-danger-text">{error}</div>;
   if (!status || !tab) return <div className="py-24 flex justify-center"><LoadingSpinner /></div>;
 
   const totalTopics = status.themes.reduce((n, t) => n + t.topicCount, 0);
-  const refreshAll = () => { reload(); onSubjectsChanged?.(); };
+  const heading = (getMasterSubject().brand || 'default') !== 'default'
+    ? getMasterSubject().brandTitle
+    : `${getMasterSubject().title} Master File`;
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-semibold text-text-primary">{getMasterSubject().title} Master File</h1>
+          <h1 className="font-display text-2xl font-semibold text-text-primary">{heading}</h1>
           <p className="text-sm text-text-secondary">{totalTopics} topics · {status.themes.filter((t) => t.isPublished).length}/{status.themes.length} themes published</p>
         </div>
         <div className="flex flex-wrap gap-1 bg-sunken rounded-xl p-1">
@@ -217,8 +334,8 @@ function VisibilityPanel() {
   return (
     <section className={`${card} space-y-4`}>
       <div>
-        <h2 className="font-semibold text-text-primary">What {getMasterSubject().title} shows</h2>
-        <p className="text-sm text-text-secondary mt-1">Switch a part off to remove it from every {getMasterSubject().title} topic. Nothing is deleted, so you can switch it back on any time.</p>
+        <h2 className="font-semibold text-text-primary">What {getMasterSubject().brandTitle || getMasterSubject().title} shows</h2>
+        <p className="text-sm text-text-secondary mt-1">Switch a part off to remove it from every {getMasterSubject().brandTitle || getMasterSubject().title} topic. Nothing is deleted, so you can switch it back on any time.</p>
       </div>
       <p role="status" className={`text-sm rounded-xl px-4 py-3 ${gone ? 'bg-status-warning-bg text-status-warning-text' : 'bg-sunken text-text-secondary'}`}>
         Topics with something to show: <b className="tabular-nums">{data.visible}</b> of <b className="tabular-nums">{data.total}</b>.
@@ -278,12 +395,22 @@ function SetupPanel({ status, onChanged }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
 
+  const onChangedRef = useRef(onChanged);
+  useEffect(() => { onChangedRef.current = onChanged; }, [onChanged]);
+  const wasRunningRef = useRef(false);
   const pollJob = useCallback(() => adminGetUploadDocxStatus().then((d) => setJob(d.job)).catch(() => {}), []);
   useEffect(() => {
-    if (!job?.running) return undefined;
+    if (!job?.running) {
+      if (wasRunningRef.current) {
+        wasRunningRef.current = false;
+        onChangedRef.current?.();
+      }
+      return undefined;
+    }
+    wasRunningRef.current = true;
     const id = setInterval(() => { pollJob(); }, 2000);
-    return () => { clearInterval(id); onChanged(); };
-  }, [job?.running, pollJob, onChanged]);
+    return () => { clearInterval(id); };
+  }, [job?.running, pollJob]);
 
   const hasAnyDocx = Object.values(docxFiles).some(Boolean);
   const startUpload = async () => {
@@ -337,7 +464,7 @@ function SetupPanel({ status, onChanged }) {
       <section className={`${card} space-y-4`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-semibold text-text-primary text-base">Upload Word (.docx) files to build {getMasterSubject().title}</h2>
+            <h2 className="font-semibold text-text-primary text-base">Upload Word (.docx) files to build {getMasterSubject().brandTitle || getMasterSubject().title}</h2>
             <p className="text-xs text-text-secondary mt-1">
               Upload one or all four Master File Word docs directly. Diagrams &amp; maps are extracted and uploaded to storage automatically.
             </p>
@@ -520,19 +647,29 @@ function ThemesPanel({ status, onChanged }) {
   const [jobs, setJobs] = useState({});
   const anyRunning = Object.values(jobs).some((j) => j.running);
 
+  const onChangedRef = useRef(onChanged);
+  useEffect(() => { onChangedRef.current = onChanged; }, [onChanged]);
+  const wasRunningRef = useRef(false);
   const pollJobs = useCallback(() => adminAiExtrasJobs().then((d) => setJobs(d.jobs)).catch(() => {}), []);
   useEffect(() => { pollJobs(); }, [pollJobs]);
-  // While a draft job runs, poll its progress and refresh the theme counts as drafts land.
+  // While a draft job runs, poll its progress and refresh theme counts; refresh once more on finish.
   useEffect(() => {
-    if (!anyRunning) return undefined;
-    const id = setInterval(() => { pollJobs(); onChanged(); }, 3000);
-    return () => { clearInterval(id); onChanged(); };
-  }, [anyRunning, pollJobs, onChanged]);
+    if (!anyRunning) {
+      if (wasRunningRef.current) {
+        wasRunningRef.current = false;
+        onChangedRef.current?.();
+      }
+      return undefined;
+    }
+    wasRunningRef.current = true;
+    const id = setInterval(() => { pollJobs(); onChangedRef.current?.(); }, 3000);
+    return () => { clearInterval(id); };
+  }, [anyRunning, pollJobs]);
 
   return (
     <div className="space-y-2">
       <p className="text-xs text-text-tertiary">
-        <b>Draft extras</b> asks the AI ({status.ai}) for the “Conceptual depth” and “Additional facts &amp; peripheral knowledge” on every topic that has none yet.
+        <b>Draft extras</b> asks the AI ({status.ai}) for the “Conceptual depth”, “Additional facts” and “Peripheral knowledge” on every topic that has none yet.
         Drafts stay hidden from students until you publish them, so spot-check a few in <b>Topics</b> first.
       </p>
       {status.themes.map((t) => (
@@ -598,7 +735,7 @@ function ThemeRow({ theme: t, banks, job, onJobsChanged, open, onToggle, onChang
         ) : (
           <>
             {empty > 0 && (
-              <button disabled={busy} onClick={() => run(() => adminThemeAiExtras(t.key))} className={btnGhost} title="AI-draft facts + research for topics that have none">
+              <button disabled={busy} onClick={() => run(() => adminThemeAiExtras(t.key))} className={btnGhost} title="AI-draft Conceptual depth, Additional facts & Peripheral knowledge for topics that have none">
                 ✨ Draft extras ({empty})
               </button>
             )}
@@ -740,6 +877,7 @@ function TopicEditor({ topic, themes, ai, onSaved }) {
   const [themeKey, setThemeKey] = useState(topic.themeKey);
   const [body, setBody] = useState(() => blocksToText(topic.blocks));
   const [facts, setFacts] = useState((topic.facts || []).join('\n'));
+  const [additionalFacts, setAdditionalFacts] = useState(topic.additionalFacts || '');
   const [research, setResearch] = useState(topic.research || '');
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState('');
@@ -765,6 +903,7 @@ function TopicEditor({ topic, themes, ai, onSaved }) {
     themeKey,
     ...(bodyChanged ? { blocks: preview } : {}),
     facts: facts.split('\n').map((f) => f.trim()).filter(Boolean),
+    additionalFacts,
     research,
     ...extra,
   }, 'save');
@@ -775,6 +914,7 @@ function TopicEditor({ topic, themes, ai, onSaved }) {
     try {
       const { topic: t } = await adminAiExtras(topic._id);
       setFacts((t.facts || []).join('\n'));
+      setAdditionalFacts(t.additionalFacts || '');
       setResearch(t.research || '');
       onSaved(t);
       setMsg('AI draft ready — check it, then publish');
@@ -827,13 +967,17 @@ function TopicEditor({ topic, themes, ai, onSaved }) {
           </div>
           <button disabled={!!busy} onClick={draftAi} className={btnGhost} title={`Uses ${ai}`}>{busy === 'ai' ? 'Drafting…' : '✨ Draft with AI'}</button>
         </div>
-        <div className="grid md:grid-cols-2 gap-3">
+        <div className="grid md:grid-cols-3 gap-3">
           <div className="space-y-1">
-            <label className="text-[11px] font-bold uppercase text-text-tertiary">Conceptual depth (green) · one per line</label>
+            <label className="text-[11px] font-bold uppercase text-text-tertiary">Conceptual depth (teal) · one per line</label>
             <textarea className={input} rows={5} value={facts} onChange={(e) => setFacts(e.target.value)} />
           </div>
           <div className="space-y-1">
-            <label className="text-[11px] font-bold uppercase text-text-tertiary">Additional facts &amp; peripheral knowledge (blue) · “Label: text” per line</label>
+            <label className="text-[11px] font-bold uppercase text-text-tertiary">Additional facts (blue) · “Label: text” per line</label>
+            <textarea className={input} rows={5} value={additionalFacts} onChange={(e) => setAdditionalFacts(e.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold uppercase text-text-tertiary">Peripheral knowledge (amber) · “Label: text” per line</label>
             <textarea className={input} rows={5} value={research} onChange={(e) => setResearch(e.target.value)} />
           </div>
         </div>
@@ -842,7 +986,7 @@ function TopicEditor({ topic, themes, ai, onSaved }) {
       <div className="flex flex-wrap items-center gap-2">
         <button disabled={!!busy} onClick={() => saveAll()} className={btnPrimary}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
         {topic.extrasStatus !== 'published' ? (
-          <button disabled={!!busy || (!facts.trim() && !research.trim())} onClick={() => saveAll({ extrasStatus: 'published' })} className={btnGhost}>Save & publish extras</button>
+          <button disabled={!!busy || (!facts.trim() && !additionalFacts.trim() && !research.trim())} onClick={() => saveAll({ extrasStatus: 'published' })} className={btnGhost}>Save & publish extras</button>
         ) : (
           <button disabled={!!busy} onClick={() => saveAll({ extrasStatus: 'draft' })} className={btnGhost}>Unpublish extras</button>
         )}
@@ -961,7 +1105,7 @@ function PyqsPanel({ themes }) {
             <option value="">All sections</option>
             {data?.sections?.map((x) => <option key={x} value={x}>{x}</option>)}
           </select>
-          <input className={input} placeholder="Search question, year or ref (econ-pyq:6.14)…" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
+          <input className={input} placeholder="Search question, year or ref…" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
         </div>
         {err && <p className="text-xs text-status-danger-text">{err}</p>}
       </div>
@@ -1001,7 +1145,7 @@ function PyqRow({ q, themeTitle, onChanged }) {
   return (
     <div className={`${card} !p-3.5`}>
       <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
-        <span className="text-text-tertiary">{q.sourceRef?.replace('econ-pyq:', '#') || '—'}</span>
+        <span className="text-text-tertiary">{q.sourceRef?.replace(/^[^:]+:/, '#') || '—'}</span>
         <span className="px-1.5 py-0.5 rounded-md bg-accent-soft-bg text-brand">{q.examSource}</span>
         <span className="text-text-tertiary uppercase tracking-wide">{q.section}</span>
         {q.econTag?.by === 'admin' && <span className="px-1.5 py-0.5 rounded-md bg-status-success-bg text-status-success-text">by hand</span>}
@@ -1043,16 +1187,17 @@ function TopicPicker({ exclude, themeTitle, onPick, onClose }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState([]);
   useEffect(() => {
-    if (q.trim().length < 2) { setResults([]); return undefined; }
-    const id = setTimeout(() => adminListTopics({ q }).then((d) => setResults(d.topics.slice(0, 30))).catch(() => setResults([])), 250);
-    return () => clearTimeout(id);
+    if (q.trim().length < 2) return undefined;
+    let alive = true;
+    const id = setTimeout(() => adminListTopics({ q }).then((d) => { if (alive) setResults(d.topics.slice(0, 30)); }).catch(() => { if (alive) setResults([]); }), 250);
+    return () => { alive = false; clearTimeout(id); };
   }, [q]);
   const taken = new Set(exclude.map((t) => t._id));
 
   return (
     <div className="mt-2 rounded-xl border border-border-default bg-sunken p-2 space-y-1.5">
       <div className="flex gap-1.5">
-        <input autoFocus className={input} placeholder="Search Master File topics…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input autoFocus className={input} placeholder="Search Master File topics…" value={q} onChange={(e) => { const v = e.target.value; setQ(v); if (v.trim().length < 2) setResults([]); }} />
         <button onClick={onClose} className={btnGhost}>Cancel</button>
       </div>
       <div className="max-h-56 overflow-y-auto">
