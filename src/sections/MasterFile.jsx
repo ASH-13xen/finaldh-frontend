@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, BookOpenText, Clock, Landmark, Leaf, IndianRupee, Library } from 'lucide-react';
+import { ArrowRight, BookOpenText, Clock, Globe, Landmark, Leaf, IndianRupee, Library } from 'lucide-react';
 import { Ring } from '../components/tdh/reader/Reader';
 import LoadingSpinner from '../components/LoadingSpinner';
 import EconomyMaster from './EconomyMaster';
@@ -20,8 +20,22 @@ const LOOK = {
   economy: { icon: IndianRupee, strip: 'from-emerald-700 via-emerald-500 to-teal-400', tint: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200', blurb: 'Forum, Part B and Vision notes merged into the 15 syllabus chapters, with PYQs and our research.' },
   polity: { icon: Landmark, strip: 'from-indigo-700 via-indigo-500 to-sky-400', tint: 'bg-indigo-50 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-200', blurb: 'Test notes theme by theme: Constitution, Parliament, judiciary, bodies, local government and more.' },
   environment: { icon: Leaf, strip: 'from-lime-700 via-green-500 to-emerald-400', tint: 'bg-lime-50 text-lime-800 dark:bg-lime-500/15 dark:text-lime-200', blurb: 'Test notes theme by theme: ecology, species, protected areas, pollution, climate change and conventions.' },
+  geography: { icon: Globe, strip: 'from-sky-700 via-cyan-500 to-teal-400', tint: 'bg-sky-50 text-sky-800 dark:bg-sky-500/15 dark:text-sky-200', blurb: 'Test notes by theme and sub-theme, with maps, tables, traps, peripheral knowledge and UPSC PYQs.' },
 };
-const lookOf = (key) => LOOK[key] || { icon: BookOpenText, strip: 'from-stone-600 to-stone-400', tint: 'bg-sunken text-text-secondary', blurb: '' };
+const COLOR_LOOK = {
+  teal: { strip: 'from-teal-700 via-teal-500 to-cyan-400', tint: 'bg-teal-50 text-teal-800 dark:bg-teal-500/15 dark:text-teal-200' },
+  amber: { strip: 'from-amber-700 via-amber-500 to-yellow-400', tint: 'bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200' },
+  rose: { strip: 'from-rose-700 via-rose-500 to-pink-400', tint: 'bg-rose-50 text-rose-800 dark:bg-rose-500/15 dark:text-rose-200' },
+  violet: { strip: 'from-violet-700 via-violet-500 to-purple-400', tint: 'bg-violet-50 text-violet-800 dark:bg-violet-500/15 dark:text-violet-200' },
+  emerald: { strip: 'from-emerald-700 via-emerald-500 to-teal-400', tint: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200' },
+  sky: { strip: 'from-sky-700 via-cyan-500 to-teal-400', tint: 'bg-sky-50 text-sky-800 dark:bg-sky-500/15 dark:text-sky-200' },
+};
+const lookOf = (s) => {
+  const key = typeof s === 'string' ? s : s?.key;
+  if (LOOK[key]) return LOOK[key];
+  const c = COLOR_LOOK[s?.color] || COLOR_LOOK.teal;
+  return { icon: BookOpenText, ...c, blurb: s?.blurb || '' };
+};
 
 export default function MasterFile() {
   const [data, setData] = useState(null);
@@ -95,7 +109,7 @@ export default function MasterFile() {
 
       <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
         {data.subjects.map((s) => {
-          const look = lookOf(s.key);
+          const look = lookOf(s);
           const Icon = look.icon;
           const pct = s.topicCount ? Math.round((s.done / s.topicCount) * 100) : 0;
           return (
@@ -116,7 +130,7 @@ export default function MasterFile() {
                   <span className="absolute text-[12px] font-bold tabular-nums text-text-primary">{pct}%</span>
                 </div>
               </div>
-              {look.blurb && <p className="text-[15px] leading-6 text-text-secondary">{look.blurb}</p>}
+              {(s.blurb || look.blurb) && <p className="text-[15px] leading-6 text-text-secondary">{s.blurb || look.blurb}</p>}
               <div className="mt-auto flex flex-wrap items-center gap-2">
                 {data.admin && s.publishedCount < s.themeCount && (
                   <span className="text-[12px] font-bold uppercase px-2.5 py-1 rounded-full bg-status-warning-bg text-status-warning-text">
