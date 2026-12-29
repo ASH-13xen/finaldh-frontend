@@ -6,13 +6,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRight, ArrowUp, ArrowDown, Maximize2, X, ImageOff } from 'lucide-react';
+import { ArrowRight, ArrowUp, ArrowDown, Maximize2, X, ImageOff, TriangleAlert, Plus, Target, Search } from 'lucide-react';
 import { fixText, tidyBlocks } from '../../lib/economyText';
-import { fetchTopicImage } from '../../lib/economyApi';
+import { fetchTopicImage, getMasterSubject } from '../../lib/economyApi';
 
 // One diagram. Fetched only when it scrolls near the screen (the list can hold hundreds of
 // topics); its box keeps the image's shape while loading, so the page doesn't jump.
-function TopicImage({ img }) {
+export function TopicImage({ img }) {
   const ref = useRef(null);
   const [url, setUrl] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -201,6 +201,7 @@ function withLabel(spans) {
 function keyTerms(blocks = [], limit = 8) {
   const seen = new Map();
   for (const b of blocks) {
+    if (b.box) continue;                                          // traps and exam years aren't terms
     for (const sp of b.spans || []) {
       if (!sp.b || sp.m || /:\s*$/.test(sp.t || '')) continue;      // "Context:" style labels aren't terms
       const t = fixText(sp.t || '').replace(/[\s:;,.(–-]+$/u, '').replace(/^[\s(•●➢➔-]+/u, '').trim();
@@ -227,6 +228,66 @@ export function KeyTerms({ blocks }) {
   );
 }
 
+// The Word notes' coloured boxes: potential trap, value addition, PYQ connect.
+const BOX = {
+  trap: { label: 'Potential trap', icon: TriangleAlert, cls: 'border-rose-300/60 bg-rose-50/60 dark:border-rose-400/25 dark:bg-rose-950/20', head: 'text-rose-800 dark:text-rose-300' },
+  value: { label: 'Value addition', icon: Plus, cls: 'border-teal-900/15 bg-teal-50/60 dark:border-teal-300/15 dark:bg-teal-950/25', head: 'text-teal-800 dark:text-teal-300' },
+  pyq: { label: 'PYQ connect', icon: Target, cls: 'border-indigo-300/50 bg-indigo-50/60 dark:border-indigo-400/25 dark:bg-indigo-950/25', head: 'text-indigo-800 dark:text-indigo-300' },
+};
+
+// One "2015: Why cyclones do not …" line. When the full question of that year is on the topic it
+// opens our PYQs; otherwise it searches Google for it in a new tab.
+function PyqLine({ spans, pyqYears, onOpenPyqs }) {
+  const text = spans.map((s) => s.t || '').join('').trim();
+  const years = (text.match(/^[^:]*:/)?.[0].match(/\b(?:19|20)\d{2}\b/g) || []);
+  if (!years.length) return <p><Spans spans={spans} plain /></p>;
+  const cls = 'group -mx-2 flex w-[calc(100%+1rem)] items-start justify-between gap-3 rounded-lg px-2 py-1.5 text-left cursor-pointer hover:bg-indigo-100/70 dark:hover:bg-indigo-500/15';
+  const tag = 'mt-0.5 inline-flex flex-shrink-0 items-center gap-1 font-sans text-[12px] font-semibold text-indigo-700 group-hover:underline dark:text-indigo-300';
+  if (onOpenPyqs && years.some((y) => pyqYears.includes(Number(y)))) {
+    return <button type="button" onClick={onOpenPyqs} className={cls}><span><Spans spans={spans} plain /></span><span className={tag}><Target className="size-3.5" aria-hidden="true" />Solve</span></button>;
+  }
+  const about = text.replace(/^[^:]*:\s*/, '').replace(/[.\s]+$/, '');
+  const href = `https://www.google.com/search?q=${encodeURIComponent(`UPSC Prelims ${years.join(' ')} ${getMasterSubject().title} question: ${about}`)}`;
+  return <a href={href} target="_blank" rel="noopener noreferrer" title="Search this question on Google" className={cls}><span><Spans spans={spans} plain /></span><span className={tag}><Search className="size-3.5" aria-hidden="true" />Google</span></a>;
+}
+
+function NoteBox({ box, lines, plain, pyqYears, onOpenPyqs }) {
+  if (box === 'context') return <p className="mb-2 text-[0.92em] italic text-text-tertiary">{lines.map((l, i) => <Spans key={i} spans={l.spans} plain />)}</p>;
+  if (box === 'caption') return <p className="-mt-2 mb-4 text-[0.82em] text-text-tertiary"><Spans spans={lines[0].spans} plain /></p>;
+  const { label, icon: Icon, cls, head } = BOX[box] || BOX.value;
+  return (
+    <div className={`my-3.5 rounded-xl border px-4 py-3 ${cls}`}>
+      <p className={`mb-1.5 flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.16em] [font-family:inherit] ${head}`}><Icon className="size-3.5" aria-hidden="true" />{label}</p>
+      <div className="space-y-1 text-[0.94em] leading-relaxed">
+        {lines.map((l, i) => (box === 'pyq'
+          ? <PyqLine key={i} spans={l.spans} pyqYears={pyqYears} onOpenPyqs={onOpenPyqs} />
+          : <p key={i}><Spans spans={l.spans} plain={plain} /></p>))}
+      </div>
+    </div>
+  );
+}
+
+// A real table (rows of cells); scrolls sideways inside its own frame on a phone.
+function NoteTable({ rows, plain }) {
+  const head = rows[0].heading ? rows[0] : null;
+  return (
+    <div className="my-4 overflow-x-auto rounded-xl border border-teal-900/10 bg-surface dark:border-teal-300/10">
+      <table className="w-full border-collapse text-left text-[0.9em] leading-relaxed">
+        {head && (
+          <thead className="bg-teal-50/70 text-teal-900 dark:bg-teal-950/30 dark:text-teal-200">
+            <tr>{head.cells.map((c, i) => <th key={i} scope="col" className="px-3.5 py-2 font-semibold align-bottom"><Spans spans={c.spans} plain /></th>)}</tr>
+          </thead>
+        )}
+        <tbody className="divide-y divide-border-default/70">
+          {(head ? rows.slice(1) : rows).map((r, k) => (
+            <tr key={k}>{r.cells.map((c, i) => <td key={i} className="px-3.5 py-2 align-top min-w-[7em]"><Spans spans={c.spans} plain={plain} /></td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 const INDENT = 1.5;           // em per outline level
 const DOT = [
   'size-[5px] rounded-full bg-current',
@@ -235,7 +296,7 @@ const DOT = [
   'size-[5px] rounded-full bg-current opacity-60',
 ];
 
-export default function TopicBody({ blocks = [], images = [], title = '', plain = false, className = '', onOpenPage }) {
+export default function TopicBody({ blocks = [], images = [], title = '', plain = false, className = '', onOpenPage, pyqYears = [], onOpenPyqs }) {
   if (!blocks.length && !images.length) {
     return <p className={`text-sm text-text-tertiary italic ${className}`}>This topic is a table or chart in the PDF. Open the original page to see it.</p>;
   }
@@ -244,6 +305,8 @@ export default function TopicBody({ blocks = [], images = [], title = '', plain 
     <div className={`text-[length:var(--em-fs,17px)] leading-[1.75] [font-family:var(--em-font,inherit)] text-text-primary/85 ${className}`}>
       {items.map((b, i) => {
         if (b.img) return <TopicImage key={`img-${b.img.key}-${i}`} img={b.img} />;
+        if (b.box) return <NoteBox key={i} box={b.box} lines={b.lines} plain={plain} pyqYears={pyqYears} onOpenPyqs={onOpenPyqs} />;
+        if (b.grid) return <NoteTable key={i} rows={b.grid} plain={plain} />;
         if (b.table) {
           return (
             <div key={i} className="my-4 rounded-xl border border-teal-900/10 bg-surface overflow-hidden dark:border-teal-300/10">

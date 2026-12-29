@@ -1,183 +1,190 @@
-import { useEffect, useMemo, useState } from 'react';
-import { getPyqStats } from '../../lib/economyApi';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Target, X } from 'lucide-react';
+import { getPyqStats, getMasterSubject, isEconomySubject } from '../../lib/economyApi';
 
-// "What UPSC asks": Economy Prelims PYQs per syllabus chapter as ranked bars, for all years or a
-// recent window, split into conceptual (indigo) and factual (amber) questions. "Both" stacks the
-// two; picking one type shows and ranks by that type only. The numbers sit beside every bar, so
-// the chart doubles as its own table. Tap a chapter to open it.
+// "What UPSC asks", on every subject's Master File home (hidden while a subject has no PYQs):
+//   by year     one column per exam year; tap a year to see only that paper
+//   by chapter  ranked bars for the chosen years; tap a chapter to open it
+// Conceptual is indigo and factual amber, as in PyqHeatmap. All numbers are printed beside the
+// bars, so the chart doubles as its own table.
 
 const RANGES = [
   { key: 'all', label: 'All years' },
-  { key: 10, label: 'Last 10 years' },
-  { key: 5, label: 'Last 5 years' },
+  { key: 10, label: 'Last 10' },
+  { key: 5, label: 'Last 5' },
 ];
 const TYPES = [
   { key: 'both', label: 'Both' },
   { key: 'conceptual', label: 'Conceptual' },
   { key: 'factual', label: 'Factual' },
 ];
-const TYPE_BAR = {
-  conceptual: 'bg-indigo-600 dark:bg-indigo-400',
-  factual: 'bg-amber-400 dark:bg-amber-300',
-};
+const KINDS = ['conceptual', 'factual'];
+const BAR = { conceptual: 'bg-indigo-600 dark:bg-indigo-500', factual: 'bg-amber-600 dark:bg-amber-500' };
 const COLLAPSED = 8;
+const STRIP = 72;             // px, tallest year column
+const pct = (n, of) => (of ? Math.round((n / of) * 100) : 0);
 
-const segBtn = (active) =>
-  `px-2.5 py-1.5 text-[13px] font-bold cursor-pointer border-r last:border-r-0 border-border-default transition-colors ${
-    active ? 'bg-indigo-900 text-white dark:bg-indigo-500/30 dark:text-indigo-100' : 'bg-surface text-text-secondary hover:text-text-primary'
-  }`;
+function Segmented({ label, items, value, onChange }) {
+  return (
+    <div className="flex h-9 overflow-hidden rounded-full border border-border-default bg-surface" role="group" aria-label={label}>
+      {items.map((x) => (
+        <button
+          key={x.key}
+          type="button"
+          onClick={() => onChange(x.key)}
+          aria-pressed={value === x.key}
+          className={`px-3 text-[13px] font-semibold cursor-pointer transition-colors sm:px-3.5 ${value === x.key ? 'bg-brand text-text-on-accent' : 'text-text-secondary hover:text-text-primary'}`}
+        >
+          {x.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export default function PyqTrends({ admin, onOpenTheme }) {
   const [stats, setStats] = useState(null);
   const [range, setRange] = useState('all');
   const [type, setType] = useState('both');
+  const [year, setYear] = useState(null);          // one exam year, instead of a range
   const [showAll, setShowAll] = useState(false);
-  const [hover, setHover] = useState(null);
+  const [hover, setHover] = useState(null);        // year under the pointer
+  const strip = useRef(null);
 
   useEffect(() => { getPyqStats().then(setStats).catch(() => setStats(false)); }, []);
+  // on a phone the years scroll sideways: start at the newest
+  useEffect(() => { if (stats && strip.current) strip.current.scrollLeft = strip.current.scrollWidth; }, [stats]);
 
   const view = useMemo(() => {
-    if (!stats) return null;
-    const from = range === 'all' ? 0 : stats.lastYear - range + 1;
-    const count = (c) => (range === 'all' ? c.total : Object.entries(c.years).reduce((a, [y, n]) => a + (Number(y) >= from ? n : 0), 0));
-    const lastAsked = (c) => Math.max(0, ...Object.keys(c.years).map(Number));
-    const empty = { total: 0, years: {} };
-    const rows = stats.chapters.map((c, i) => {
-      const con = count(c.types?.conceptual || empty);
-      const fac = count(c.types?.factual || empty);
-      const src = type === 'both' ? c : (c.types?.[type] || empty);
-      return { ...c, con, fac, n: type === 'both' ? count(c) : count(src), last: lastAsked(src), order: i };
+    if (!stats?.total) return null;
+    const from = range === 'all' ? stats.firstYear : stats.lastYear - range + 1;
+    const inScope = (y) => (year ? Number(y) === year : Number(y) >= from);
+    const count = (c, k) => (range === 'all' && !year ? c.types[k].total : Object.entries(c.types[k].years).reduce((a, [y, n]) => a + (inScope(y) ? n : 0), 0));
+    const kinds = type === 'both' ? KINDS : [type];
+    const rows = stats.chapters.map((c, order) => {
+      const r = { key: c.key, title: c.title, visible: c.visible, order, conceptual: count(c, 'conceptual'), factual: count(c, 'factual') };
+      r.n = kinds.reduce((a, k) => a + r[k], 0);
+      r.last = Math.max(0, ...kinds.flatMap((k) => Object.keys(c.types[k].years).map(Number)));
+      return r;
     });
+    const years = Array.from({ length: stats.lastYear - stats.firstYear + 1 }, (_, i) => {
+      const y = stats.firstYear + i;
+      const sum = (k) => stats.chapters.reduce((a, c) => a + (c.types[k].years[y] || 0), 0);
+      const o = { y, conceptual: sum('conceptual'), factual: sum('factual') };
+      return { ...o, n: kinds.reduce((a, k) => a + o[k], 0), on: inScope(y) };
+    });
+    const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
     const placed = rows.filter((r) => r.key).sort((a, b) => b.n - a.n || a.order - b.order);
-    const unplaced = rows.find((r) => !r.key);
-    const total = rows.reduce((a, r) => a + r.n, 0);
-    const con = rows.reduce((a, r) => a + r.con, 0);
-    const fac = rows.reduce((a, r) => a + r.fac, 0);
-    return { placed, unplaced, total, con, fac, max: Math.max(1, ...placed.map((r) => r.n)), from: from || stats.firstYear };
-  }, [stats, range, type]);
+    return {
+      kinds, years, placed, from,
+      unplaced: rows.find((r) => !r.key)?.n || 0,
+      total: sum('n'), conceptual: sum('conceptual'), factual: sum('factual'),
+      max: Math.max(1, ...placed.map((r) => r.n)),
+      yearMax: Math.max(1, ...years.map((x) => x.n)),
+    };
+  }, [stats, range, type, year]);
 
-  if (stats === false || (stats && !stats.total)) return null;
+  if (stats === null) return <div className="h-72 animate-pulse rounded-2xl border border-border-default bg-surface" />;
+  if (!view) return null;
 
-  const rows = view ? (showAll ? view.placed : view.placed.slice(0, COLLAPSED)) : [];
-  const pct = (n) => (view.total ? Math.round((n / view.total) * 100) : 0);
+  const unit = 'chapter';                          // as the list of cards under the graph is titled
+  const rows = showAll ? view.placed : view.placed.slice(0, COLLAPSED);
+  const both = view.conceptual + view.factual;
+  const read = view.years.find((x) => x.y === (hover ?? year));
 
   return (
-    <section className="rounded-2xl border border-border-default bg-surface overflow-hidden shadow-[0_1px_2px_rgba(31,26,20,0.04),0_12px_32px_-22px_rgba(31,26,20,0.18)]">
-      <header className="flex flex-col sm:flex-row sm:items-end gap-3 px-4 sm:px-5 pt-4 pb-3 border-b border-border-default">
-        <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">🎯 What UPSC asks</p>
-          <h2 className="font-display text-lg font-semibold text-text-primary leading-snug">Prelims Economy questions by chapter</h2>
-          {view && (
-            <p className="text-[12px] text-text-tertiary mt-0.5">
-              {view.total} {type === 'both' ? '' : `${type} `}questions · {view.from}–{stats.lastYear}
-            </p>
-          )}
-          {view && (
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-[11.5px] font-semibold text-text-secondary">
-              <span className="flex items-center gap-1.5">
-                <span className={`w-2.5 h-2.5 rounded-sm ${TYPE_BAR.conceptual}`} aria-hidden="true" />
-                Conceptual <span className="font-extrabold text-text-primary tabular-nums">{view.con}</span>
-                <span className="text-text-tertiary">({view.con + view.fac ? Math.round((view.con / (view.con + view.fac)) * 100) : 0}%)</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className={`w-2.5 h-2.5 rounded-sm ${TYPE_BAR.factual}`} aria-hidden="true" />
-                Factual <span className="font-extrabold text-text-primary tabular-nums">{view.fac}</span>
-                <span className="text-text-tertiary">({view.con + view.fac ? Math.round((view.fac / (view.con + view.fac)) * 100) : 0}%)</span>
-              </span>
-            </p>
-          )}
+    <section className="overflow-hidden rounded-2xl border border-border-default bg-surface shadow-[0_1px_2px_rgba(31,26,20,0.04),0_12px_32px_-22px_rgba(31,26,20,0.18)]">
+      <header className="flex flex-col gap-4 px-5 pt-5 pb-4 sm:px-6 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.14em] text-text-tertiary"><Target className="size-3.5" aria-hidden="true" />What UPSC asks</p>
+          <h2 className="mt-1 font-display text-[22px] font-semibold leading-tight text-text-primary sm:text-[26px]">Prelims {getMasterSubject().title} questions by {unit}</h2>
+          <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-text-secondary">
+            <span><b className="tabular-nums text-text-primary">{view.total}</b> question{view.total === 1 ? '' : 's'} · {year || `${view.from}–${stats.lastYear}`}</span>
+            {KINDS.map((k) => (
+              <span key={k} className="inline-flex items-center gap-1.5"><i aria-hidden className={`size-3 rounded-[3px] ${BAR[k]}`} />{k === 'conceptual' ? 'Conceptual' : 'Factual'} <b className="tabular-nums text-text-primary">{view[k]}</b> ({pct(view[k], both)}%)</span>
+            ))}
+          </p>
         </div>
-        <div className="self-start sm:self-auto flex flex-col items-start sm:items-end gap-1.5">
-          <div className="flex rounded-lg border border-border-default overflow-hidden" role="group" aria-label="Question type">
-            {TYPES.map((t) => (
-              <button key={t.key} onClick={() => setType(t.key)} aria-pressed={type === t.key} className={segBtn(type === t.key)}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <div className="flex rounded-lg border border-border-default overflow-hidden" role="group" aria-label="Years">
-            {RANGES.map((r) => (
-              <button key={r.key} onClick={() => setRange(r.key)} aria-pressed={range === r.key} className={segBtn(range === r.key)}>
-                {r.label}
-              </button>
-            ))}
-          </div>
+        <div className="flex flex-wrap gap-2">
+          <Segmented label="Years" items={RANGES} value={year ? null : range} onChange={(k) => { setRange(k); setYear(null); }} />
+          <Segmented label="Question type" items={TYPES} value={type} onChange={setType} />
         </div>
       </header>
 
-      {!view ? (
-        <div className="h-48 animate-pulse bg-surface-raised/50" />
-      ) : (
-        <div className="px-2 sm:px-3 py-3">
-          <ol className="space-y-0.5">
-            {rows.map((r, i) => (
-              <li key={r.key}>
-                <button
-                  onClick={() => r.visible && onOpenTheme(r.key)}
-                  onMouseEnter={() => setHover(r.key)}
-                  onMouseLeave={() => setHover(null)}
-                  onFocus={() => setHover(r.key)}
-                  onBlur={() => setHover(null)}
-                  disabled={!r.visible}
-                  className="group w-full grid grid-cols-[1.25rem_minmax(0,1fr)_auto] sm:grid-cols-[1.5rem_15rem_minmax(0,1fr)_6rem] items-center gap-x-2 gap-y-1 sm:gap-3 px-2 py-1.5 rounded-lg text-left enabled:cursor-pointer enabled:hover:bg-indigo-50/70 dark:enabled:hover:bg-indigo-500/10 transition-colors"
-                >
-                  <span className="text-[13px] font-bold text-text-tertiary tabular-nums text-right">{i + 1}</span>
-                  <span className="text-[13px] font-semibold text-text-primary leading-tight truncate" title={r.title}>{r.title}</span>
-                  <span className="relative h-5 flex items-center col-start-2 col-span-2 row-start-2 sm:col-start-auto sm:col-span-1 sm:row-start-auto">
-                    <span
-                      className={`flex h-3.5 gap-px rounded-r-[4px] overflow-hidden transition-all duration-500 ${hover === r.key ? 'brightness-90 dark:brightness-110' : ''}`}
-                      style={{ width: r.n ? `max(4px, ${(r.n / view.max) * 100}%)` : 0 }}
-                    >
-                      {type === 'both' ? (
-                        <>
-                          {r.con > 0 && <span className={`h-full ${TYPE_BAR.conceptual}`} style={{ flex: r.con }} />}
-                          {r.fac > 0 && <span className={`h-full ${TYPE_BAR.factual}`} style={{ flex: r.fac }} />}
-                        </>
-                      ) : (
-                        <span className={`h-full flex-1 ${TYPE_BAR[type]}`} />
-                      )}
-                    </span>
-                    {hover === r.key && (
-                      <span role="tooltip" className="absolute z-20 left-0 top-6 sm:top-auto sm:-top-9 whitespace-nowrap rounded-md bg-ink-900 text-paper-0 dark:bg-paper-0 dark:text-ink-900 text-[13px] font-semibold px-2 py-1 shadow-lg pointer-events-none">
-                        {type === 'both'
-                          ? `${r.n} questions · ${r.con} conceptual · ${r.fac} factual`
-                          : `${r.n} ${type} question${r.n === 1 ? '' : 's'} · ${pct(r.n)}%`}
-                        {' · '}{r.last ? `last asked ${r.last}` : 'never asked'}
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-right tabular-nums whitespace-nowrap">
-                    <span className="text-[13px] font-extrabold text-text-primary">{r.n}</span>
-                    {type === 'both' ? (
-                      <span className="text-[13px] font-semibold ml-1.5">
-                        <span className="text-indigo-700 dark:text-indigo-300">{r.con}</span>
-                        <span className="text-text-tertiary">/</span>
-                        <span className="text-amber-600 dark:text-amber-300">{r.fac}</span>
-                      </span>
-                    ) : (
-                      <span className="text-[13px] font-semibold text-text-tertiary ml-1.5">{pct(r.n)}%</span>
-                    )}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-
-          {view.placed.length > COLLAPSED && (
-            <button onClick={() => setShowAll((s) => !s)} className="mt-1 ml-2 text-[12px] font-bold text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer">
-              {showAll ? 'Show top chapters only' : `Show all ${view.placed.length} chapters`}
-            </button>
-          )}
-
-          {view.unplaced?.n > 0 && (
-            <p className="mt-3 mx-2 pt-3 border-t border-border-default text-[12px] text-text-tertiary leading-relaxed">
-              <span className="inline-block w-2.5 h-2.5 rounded-sm bg-text-tertiary/50 align-middle mr-1.5" aria-hidden="true" />
-              <span className="font-bold text-text-secondary">{view.unplaced.n} more ({pct(view.unplaced.n)}%)</span> come from mixed sections and aren't on a chapter yet.
-              {admin && ' Place them with AI in Admin → MCQ Test Data → Syllabus.'}
-            </p>
-          )}
+      <div className="border-y border-border-default bg-page/50 px-3 pt-3 pb-2 sm:px-4">
+        <div className="flex min-h-7 items-center justify-between gap-3 px-2 text-[13.5px] text-text-secondary">
+          <p role="status">
+            {read ? <><b className="text-text-primary">{read.y}</b> · {read.n ? `${read.n} question${read.n === 1 ? '' : 's'}` : 'none asked'}{type === 'both' && read.n > 0 ? ` (${read.conceptual} conceptual, ${read.factual} factual)` : ''}</> : 'Questions each year. Tap a year to see only that paper.'}
+          </p>
+          {year && <button type="button" onClick={() => setYear(null)} className="inline-flex flex-shrink-0 items-center gap-1 rounded-full border border-border-default bg-surface px-2.5 py-1 text-[13px] font-semibold text-text-secondary cursor-pointer hover:text-text-primary"><X className="size-3.5" aria-hidden="true" />Clear {year}</button>}
         </div>
-      )}
+        <div ref={strip} className="overflow-x-auto [scrollbar-width:thin]" onMouseLeave={() => setHover(null)}>
+          <div className="flex items-end gap-[2px] px-1 sm:gap-1">
+            {view.years.map((x) => (
+              <button
+                key={x.y}
+                type="button"
+                onClick={() => setYear(year === x.y ? null : x.y)}
+                onMouseEnter={() => setHover(x.y)}
+                onFocus={() => setHover(x.y)}
+                onBlur={() => setHover(null)}
+                aria-pressed={year === x.y}
+                aria-label={`${x.y}: ${x.conceptual} conceptual, ${x.factual} factual`}
+                className={`group flex min-w-[26px] flex-1 flex-col items-center gap-1 rounded-md pt-1 cursor-pointer transition-opacity hover:bg-sunken ${x.on ? '' : 'opacity-35 hover:opacity-80'}`}
+              >
+                <span aria-hidden="true" className="text-[11.5px] font-semibold tabular-nums text-text-secondary">{x.n || ''}</span>
+                <span aria-hidden="true" className="flex w-full max-w-7 flex-col justify-end gap-[2px] overflow-hidden rounded-t-[4px] border-b border-border-default px-[3px]" style={{ height: STRIP }}>
+                  {[...view.kinds].reverse().map((k) => x[k] > 0 && <span key={k} className={`w-full first:rounded-t-[4px] ${BAR[k]}`} style={{ height: Math.max(3, (x[k] / view.yearMax) * (STRIP - 4)) }} />)}
+                </span>
+                <span aria-hidden="true" className={`pb-1 text-[11.5px] tabular-nums ${year === x.y ? 'font-bold text-brand' : 'text-text-tertiary'}`}>’{String(x.y).slice(2)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="px-3 py-3 sm:px-4">
+        <ol>
+          {rows.map((r, i) => (
+            <li key={r.key}>
+              <button
+                type="button"
+                onClick={() => onOpenTheme(r.key)}
+                disabled={!r.visible}
+                className="group grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 rounded-xl px-2 py-2.5 text-left transition-colors enabled:cursor-pointer enabled:hover:bg-surface-raised sm:grid-cols-[1.75rem_15rem_minmax(0,1fr)_13rem] sm:gap-x-3"
+              >
+                <span className="text-right text-[13.5px] font-semibold tabular-nums text-text-tertiary">{i + 1}</span>
+                <span className="text-[14.5px] font-semibold leading-snug text-text-primary group-enabled:group-hover:text-brand">{r.title}</span>
+                <span aria-hidden="true" className="col-span-2 col-start-2 row-start-2 flex h-3.5 items-center sm:col-span-1 sm:col-start-auto sm:row-start-auto">
+                  <span className="flex h-full gap-[2px] overflow-hidden rounded-r-[4px] transition-[width] duration-500 motion-reduce:transition-none" style={{ width: r.n ? `max(4px, ${(r.n / view.max) * 100}%)` : 0 }}>
+                    {view.kinds.map((k) => r[k] > 0 && <span key={k} className={`h-full ${BAR[k]}`} style={{ flex: r[k] }} />)}
+                  </span>
+                </span>
+                <span className="flex items-center justify-end gap-3 whitespace-nowrap text-[13px] tabular-nums text-text-secondary">
+                  {type === 'both' && r.n > 0 && KINDS.map((k) => (
+                    <span key={k} className="hidden items-center gap-1 sm:inline-flex" title={`${r[k]} ${k}`}><i aria-hidden className={`size-2 rounded-[2px] ${BAR[k]}`} />{r[k]}<span className="sr-only"> {k}</span></span>
+                  ))}
+                  {!year && <span className="hidden text-text-tertiary sm:inline">{r.last ? `last ${r.last}` : 'never asked'}</span>}
+                  <b className="min-w-6 text-right text-[15px] text-text-primary">{r.n}</b>
+                  <ArrowRight aria-hidden="true" className="hidden size-3.5 text-brand opacity-0 transition-opacity group-enabled:group-hover:opacity-100 sm:block" />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+
+        {view.placed.length > COLLAPSED && (
+          <button type="button" onClick={() => setShowAll((s) => !s)} className="mt-1 ml-2 h-9 px-2 text-[14px] font-semibold text-brand cursor-pointer hover:underline">
+            {showAll ? `Show the top ${COLLAPSED}` : `Show all ${view.placed.length} ${unit}s`}
+          </button>
+        )}
+        {view.unplaced > 0 && (
+          <p className="mx-2 mt-3 border-t border-border-default pt-3 text-[13.5px] leading-relaxed text-text-tertiary">
+            <b className="text-text-secondary">{view.unplaced} more ({pct(view.unplaced, view.total)}%)</b> come from mixed sections and aren’t on a {unit} yet.
+            {admin && isEconomySubject() && ' Place them with AI in Admin → MCQ Test Data → Syllabus.'}
+          </p>
+        )}
+      </div>
     </section>
   );
 }

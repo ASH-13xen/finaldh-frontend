@@ -65,6 +65,18 @@ export function tidyBlocks(blocks, title = '') {
   blocks.forEach((raw, idx) => {
     // a diagram from the PDF (TopicBody puts these in at their place): passes through as is
     if (raw.img) { flushLoose(); out.push(raw); return; }
+    // Word-file subjects: consecutive lines of one coloured box, or rows of one real table, become
+    // one item. A header row starts a new table.
+    if (raw.cells?.length || raw.box) {
+      flushLoose();
+      prevDepth = -1;
+      const prev = out[out.length - 1];
+      if (raw.cells?.length) {
+        if (prev?.grid && !raw.heading) prev.grid.push(raw); else out.push({ grid: [raw] });
+      } else if (prev?.box === raw.box && raw.box !== 'caption') prev.lines.push(raw);
+      else out.push({ box: raw.box, lines: [raw] });
+      return;
+    }
     let spans = cleanSpans(raw.spans || []);
     // Drop the running page header; keep any text that follows it on the same line.
     if (spans[0]?.t && PAGE_HEADER.test(spans[0].t)) {

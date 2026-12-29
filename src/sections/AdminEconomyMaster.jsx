@@ -6,6 +6,8 @@ import {
   adminStatus, adminListTopics, adminUpdateTopic, adminAiExtras, adminUpdateTheme,
   adminThemeAiExtras, adminStopThemeAiExtras, adminAiExtrasJobs, adminPublishThemeExtras, adminImport, adminUploadSourcePdf, SOURCE_LABEL,
   adminListPyqs, adminPlacePyq, adminStartPyqTagging, adminStopPyqTagging, adminPyqTagging,
+  adminGetVisibility, adminSetVisibility,
+  adminCreateMasterSubject, adminUploadDocxBundle, adminGetUploadDocxStatus, adminStopUploadDocx,
   listMasterSubjects, setMasterSubject, getMasterSubject,
 } from '../lib/economyApi';
 
@@ -26,22 +28,32 @@ const input = 'w-full bg-surface border border-border-default rounded-lg px-3 py
 
 const ADMIN_SUBJECT_KEY = 'admin_master_subject';
 
+const SUBJECT_COLORS = ['teal', 'emerald', 'sky', 'amber', 'rose', 'violet'];
+
 export default function AdminEconomyMaster() {
   const [subjects, setSubjects] = useState(null);
   const [current, setCurrent] = useState(null);
   const [error, setError] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [newSub, setNewSub] = useState({ title: '', blurb: '', color: 'teal' });
+  const [creating, setCreating] = useState(false);
+  const [createErr, setCreateErr] = useState('');
 
-  useEffect(() => {
+  const loadSubjects = useCallback((preferKey) => (
     listMasterSubjects()
       .then((d) => {
         setSubjects(d.subjects);
-        const saved = (() => { try { return sessionStorage.getItem(ADMIN_SUBJECT_KEY); } catch { return null; } })();
+        const saved = preferKey || (() => { try { return sessionStorage.getItem(ADMIN_SUBJECT_KEY); } catch { return null; } })();
         const pick = d.subjects.find((x) => x.key === saved) || d.subjects[0];
-        setMasterSubject(pick);
-        setCurrent(pick);
+        if (pick) {
+          setMasterSubject(pick);
+          setCurrent(pick);
+        }
       })
-      .catch((e) => setError(e.message));
-  }, []);
+      .catch((e) => setError(e.message))
+  ), []);
+
+  useEffect(() => { loadSubjects(); }, [loadSubjects]);
 
   const choose = (subj) => {
     setMasterSubject(subj);
@@ -49,40 +61,111 @@ export default function AdminEconomyMaster() {
     setCurrent(subj);
   };
 
+  const createSubject = async (e) => {
+    e.preventDefault();
+    if (!newSub.title.trim()) return;
+    setCreating(true);
+    setCreateErr('');
+    try {
+      const { subject } = await adminCreateMasterSubject(newSub);
+      setNewSub({ title: '', blurb: '', color: 'teal' });
+      setAdding(false);
+      await loadSubjects(subject.key);
+    } catch (err) {
+      setCreateErr(err.message);
+    } finally {
+      setCreating(false);
+    }
+  };
+
   if (error) return <div className="max-w-6xl mx-auto p-6 text-sm text-status-danger-text">{error}</div>;
   if (!subjects || !current) return <div className="py-24 flex justify-center"><LoadingSpinner /></div>;
   return (
     <>
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 -mb-2 flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-text-tertiary mr-1">Master File</span>
-        {subjects.map((x) => (
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 -mb-2 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-text-tertiary mr-1">Master File</span>
+          {subjects.map((x) => (
+            <button
+              key={x.key}
+              onClick={() => choose(x)}
+              aria-pressed={current.key === x.key}
+              className={`h-9 px-3.5 rounded-full text-[13px] font-semibold border cursor-pointer ${current.key === x.key ? 'bg-brand text-text-on-accent border-brand' : 'bg-surface text-text-secondary border-border-default hover:border-brand/50'}`}
+            >
+              {x.title} <span className="opacity-70 tabular-nums">· {x.topicCount}</span>
+            </button>
+          ))}
           <button
-            key={x.key}
-            onClick={() => choose(x)}
-            aria-pressed={current.key === x.key}
-            className={`h-9 px-3.5 rounded-full text-[13px] font-semibold border cursor-pointer ${current.key === x.key ? 'bg-brand text-text-on-accent border-brand' : 'bg-surface text-text-secondary border-border-default hover:border-brand/50'}`}
+            type="button"
+            onClick={() => { setAdding((v) => !v); setCreateErr(''); }}
+            className="h-9 px-3.5 rounded-full text-[13px] font-semibold border border-dashed border-brand/60 text-brand hover:bg-accent-soft-bg cursor-pointer"
           >
-            {x.title} <span className="opacity-70 tabular-nums">· {x.topicCount}</span>
+            {adding ? 'Cancel' : '+ New subject'}
           </button>
-        ))}
+        </div>
+
+        {adding && (
+          <form onSubmit={createSubject} className={`${card} grid sm:grid-cols-12 gap-3 items-end`}>
+            <label className="sm:col-span-4 space-y-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-text-tertiary">Subject name</span>
+              <input
+                className={input}
+                placeholder="e.g. Modern History"
+                value={newSub.title}
+                onChange={(e) => setNewSub((s) => ({ ...s, title: e.target.value }))}
+                required
+              />
+            </label>
+            <label className="sm:col-span-5 space-y-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-text-tertiary">Short description (optional)</span>
+              <input
+                className={input}
+                placeholder="Theme-wise test notes, peripheral box & PYQs"
+                value={newSub.blurb}
+                onChange={(e) => setNewSub((s) => ({ ...s, blurb: e.target.value }))}
+              />
+            </label>
+            <label className="sm:col-span-1 space-y-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-text-tertiary">Tint</span>
+              <select
+                className={input}
+                value={newSub.color}
+                onChange={(e) => setNewSub((s) => ({ ...s, color: e.target.value }))}
+              >
+                {SUBJECT_COLORS.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            <div className="sm:col-span-2">
+              <button type="submit" disabled={creating || !newSub.title.trim()} className={`${btnPrimary} w-full h-[38px]`}>
+                {creating ? 'Creating…' : 'Create subject'}
+              </button>
+            </div>
+            {createErr && <p className="sm:col-span-12 text-xs text-status-danger-text">{createErr}</p>}
+          </form>
+        )}
       </div>
-      <AdminSubject key={current.key} />
+      <AdminSubject key={current.key} onSubjectsChanged={() => loadSubjects(current.key)} />
     </>
   );
 }
 
-function AdminSubject() {
+function AdminSubject({ onSubjectsChanged }) {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState('themes'); // themes | topics | pyqs | setup
+  const [tab, setTab] = useState(null); // themes | show | topics | pyqs | setup
 
-  const reload = useCallback(() => adminStatus().then(setStatus).catch((e) => setError(e.message)), []);
+  const reload = useCallback(() => adminStatus().then((d) => {
+    setStatus(d);
+    const total = d.themes.reduce((n, t) => n + t.topicCount, 0);
+    setTab((prev) => prev || (total === 0 ? 'setup' : 'themes'));
+  }).catch((e) => setError(e.message)), []);
   useEffect(() => { reload(); }, [reload]);
 
   if (error) return <div className="max-w-6xl mx-auto p-6 text-sm text-status-danger-text">{error}</div>;
-  if (!status) return <div className="py-24 flex justify-center"><LoadingSpinner /></div>;
+  if (!status || !tab) return <div className="py-24 flex justify-center"><LoadingSpinner /></div>;
 
   const totalTopics = status.themes.reduce((n, t) => n + t.topicCount, 0);
+  const refreshAll = () => { reload(); onSubjectsChanged?.(); };
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-5">
@@ -91,8 +174,8 @@ function AdminSubject() {
           <h1 className="font-display text-2xl font-semibold text-text-primary">{getMasterSubject().title} Master File</h1>
           <p className="text-sm text-text-secondary">{totalTopics} topics · {status.themes.filter((t) => t.isPublished).length}/{status.themes.length} themes published</p>
         </div>
-        <div className="flex gap-1 bg-sunken rounded-xl p-1">
-          {[['themes', 'Themes'], ['topics', 'Topics'], ...(status.subject?.hasPyqBank !== false ? [['pyqs', 'PYQs']] : []), ['setup', 'Import & PDF']].map(([k, l]) => (
+        <div className="flex flex-wrap gap-1 bg-sunken rounded-xl p-1">
+          {[['setup', 'Upload & Import'], ['themes', 'Themes'], ['show', 'Show / hide'], ['topics', 'Topics'], ...(status.subject?.hasPyqBank !== false ? [['pyqs', 'PYQs']] : [])].map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)} className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${tab === k ? 'bg-surface text-text-primary shadow-sm' : 'text-text-tertiary'}`}>{l}</button>
           ))}
         </div>
@@ -100,27 +183,125 @@ function AdminSubject() {
 
       {totalTopics === 0 && tab !== 'setup' && (
         <p className="text-sm bg-status-warning-bg text-status-warning-text rounded-xl px-4 py-3">
-          No topics yet. Go to <button className="underline font-bold cursor-pointer" onClick={() => setTab('setup')}>Import & PDF</button> to load the parsed Master File.
+          No topics yet. Go to <button className="underline font-bold cursor-pointer" onClick={() => setTab('setup')}>Upload &amp; Import</button> to upload Word files and build this Master File.
         </p>
       )}
 
-      {tab === 'setup' && <SetupPanel status={status} onChanged={reload} />}
-      {tab === 'themes' && <ThemesPanel status={status} onChanged={reload} />}
+      {tab === 'setup' && <SetupPanel status={status} onChanged={refreshAll} />}
+      {tab === 'show' && <VisibilityPanel />}
+      {tab === 'themes' && <ThemesPanel status={status} onChanged={refreshAll} />}
       {tab === 'topics' && <TopicsPanel themes={status.themes} ai={status.ai} />}
       {tab === 'pyqs' && <PyqsPanel themes={status.themes} />}
     </div>
   );
 }
 
+// ============================================================================ show / hide
+
+// One switch per part of the topic page, for this subject only. Saves on tap; nothing is deleted.
+function VisibilityPanel() {
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+
+  useEffect(() => { adminGetVisibility().then(setData).catch((e) => setErr(e.message)); }, []);
+
+  const toggle = async (part) => {
+    setBusy(part.key);
+    setErr('');
+    try { setData(await adminSetVisibility({ [part.key]: !part.on })); } catch (e) { setErr(e.message); } finally { setBusy(''); }
+  };
+
+  if (!data) return err ? <p className="text-sm text-status-danger-text">{err}</p> : <div className="py-12 flex justify-center"><LoadingSpinner /></div>;
+  const gone = data.total - data.visible;
+  return (
+    <section className={`${card} space-y-4`}>
+      <div>
+        <h2 className="font-semibold text-text-primary">What {getMasterSubject().title} shows</h2>
+        <p className="text-sm text-text-secondary mt-1">Switch a part off to remove it from every {getMasterSubject().title} topic. Nothing is deleted, so you can switch it back on any time.</p>
+      </div>
+      <p role="status" className={`text-sm rounded-xl px-4 py-3 ${gone ? 'bg-status-warning-bg text-status-warning-text' : 'bg-sunken text-text-secondary'}`}>
+        Topics with something to show: <b className="tabular-nums">{data.visible}</b> of <b className="tabular-nums">{data.total}</b>.
+        {gone > 0 && ` The other ${gone} have nothing left and are hidden.`} Students see them once their theme is published.
+      </p>
+      {err && <p className="text-sm text-status-danger-text">{err}</p>}
+      <ul className="divide-y divide-border-default">
+        {data.parts.map((p) => (
+          <li key={p.key} className="flex items-center justify-between gap-4 py-3.5">
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold text-text-primary">{p.label} <span className="ml-1 text-xs font-medium text-text-tertiary tabular-nums">{p.topics ? `on ${p.topics} topics` : 'none yet'}</span></p>
+              <p className="text-[13px] text-text-secondary mt-0.5">{p.hint}</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={p.on}
+              aria-label={p.label}
+              disabled={!!busy}
+              onClick={() => toggle(p)}
+              className={`relative h-8 w-14 flex-shrink-0 rounded-full cursor-pointer transition-colors disabled:opacity-60 ${p.on ? 'bg-brand' : 'bg-border-default'}`}
+            >
+              <span className={`absolute left-1 top-1 size-6 rounded-full bg-white shadow transition-transform ${p.on ? 'translate-x-6' : ''}`} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 // ============================================================================ setup
 
+const DOCX_SLOTS = [
+  { key: 'notes', label: '1 · Theme-wise Notes (.docx)', hint: 'e.g. Master File Theme-wise Tests …docx (themes, topics, tables, boxes & diagrams)' },
+  { key: 'peripheral', label: '2 · Peripheral Knowledge Box (.docx)', hint: 'Optional — e.g. Geography Peripheral Knowledge Box Complete.docx (maps & facts)' },
+  { key: 'pyqsArranged', label: '3 · PYQs arranged by topics (.docx)', hint: 'Optional — e.g. Geography PYQs arranged by Master File topics.docx' },
+  { key: 'pyqsCompilation', label: '4 · Complete PYQ Compilation (.docx)', hint: 'Optional — e.g. Geography_PYQs_2010-2026.docx (dedupes & fills missing PYQs/tags)' },
+];
+
 function SetupPanel({ status, onChanged }) {
+  const [docxFiles, setDocxFiles] = useState({ notes: null, peripheral: null, pyqsArranged: null, pyqsCompilation: null });
+  const [opts, setOpts] = useState({
+    mode: 'merge',
+    overwriteEdited: false,
+    overwriteExtras: false,
+    autoPublishThemes: false,
+    useGeminiPyqs: !!status.geminiReady,
+    useGeminiFallback: !!status.geminiReady,
+    useGeminiExtras: false,
+  });
+  const [job, setJob] = useState(status.uploadJob || null);
   const [file, setFile] = useState(null);
   const [mode, setMode] = useState('merge');
   const [overwriteEdited, setOverwriteEdited] = useState(false);
   const [report, setReport] = useState(null);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
+
+  const pollJob = useCallback(() => adminGetUploadDocxStatus().then((d) => setJob(d.job)).catch(() => {}), []);
+  useEffect(() => {
+    if (!job?.running) return undefined;
+    const id = setInterval(() => { pollJob(); }, 2000);
+    return () => { clearInterval(id); onChanged(); };
+  }, [job?.running, pollJob, onChanged]);
+
+  const hasAnyDocx = Object.values(docxFiles).some(Boolean);
+  const startUpload = async () => {
+    if (!hasAnyDocx) return;
+    setBusy('docx');
+    setErr('');
+    try {
+      const d = await adminUploadDocxBundle({ files: docxFiles, options: opts });
+      setJob(d.job);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy('');
+    }
+  };
+  const stopUpload = async () => {
+    try { await adminStopUploadDocx(); pollJob(); } catch (e) { setErr(e.message); }
+  };
 
   const run = async (dryRun) => {
     if (!file) return;
@@ -152,59 +333,182 @@ function SetupPanel({ status, onChanged }) {
   };
 
   return (
-    <div className="grid lg:grid-cols-2 gap-4">
-      <section className={`${card} space-y-3`}>
-        <h2 className="font-semibold text-text-primary">1 · Import parsed topics</h2>
-        <p className="text-xs text-text-secondary leading-relaxed">
-          Parse the PDF on a machine with poppler installed, then upload the JSON here:
-        </p>
-        <pre className="text-[11px] bg-sunken rounded-lg p-3 overflow-x-auto text-text-secondary">{getMasterSubject().key === 'economy'
-          ? 'node scripts/parse_economy_master.mjs --file "Economy_Master_File.pdf" --out economy_master.json'
-          : `node scripts/parse_economy_master.mjs --subject ${getMasterSubject().key} --file "<Master File PDF>" --out ${getMasterSubject().key}_master.json`}</pre>
-        <input type="file" accept=".json,application/json" onChange={(e) => { setFile(e.target.files?.[0] || null); setReport(null); }} className="text-xs" />
-        <div className="flex flex-wrap gap-3 text-xs text-text-secondary">
-          <label className="flex items-center gap-1.5"><input type="radio" checked={mode === 'merge'} onChange={() => setMode('merge')} /> Merge (add / update)</label>
-          <label className="flex items-center gap-1.5"><input type="radio" checked={mode === 'replace'} onChange={() => setMode('replace')} /> Replace (hide topics not in this file)</label>
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={overwriteEdited} onChange={(e) => setOverwriteEdited(e.target.checked)} /> Overwrite hand-edited topics</label>
+    <div className="space-y-4">
+      <section className={`${card} space-y-4`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-semibold text-text-primary text-base">Upload Word (.docx) files to build {getMasterSubject().title}</h2>
+            <p className="text-xs text-text-secondary mt-1">
+              Upload one or all four Master File Word docs directly. Diagrams &amp; maps are extracted and uploaded to storage automatically.
+            </p>
+          </div>
+          <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${status.geminiReady ? 'bg-status-success-bg text-status-success-text' : 'bg-status-warning-bg text-status-warning-text'}`}>
+            {status.geminiReady ? 'Gemini API ready' : 'GEMINI_API_KEY missing'}
+          </span>
         </div>
-        <div className="flex gap-2">
-          <button disabled={!file || !!busy} onClick={() => run(true)} className={btnGhost}>{busy === 'check' ? 'Checking…' : 'Check first'}</button>
-          <button disabled={!file || !!busy} onClick={() => run(false)} className={btnPrimary}>{busy === 'import' ? 'Importing…' : 'Import'}</button>
+
+        <div className="grid md:grid-cols-2 gap-3">
+          {DOCX_SLOTS.map((slot) => (
+            <label key={slot.key} className="block rounded-xl border border-border-default bg-page/60 p-3 space-y-1.5 cursor-pointer hover:border-brand/50">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-text-primary">{slot.label}</span>
+                {docxFiles[slot.key] && (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.preventDefault(); setDocxFiles((f) => ({ ...f, [slot.key]: null })); }}
+                    className="text-[11px] text-status-danger-text hover:underline cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-text-tertiary">{slot.hint}</p>
+              <input
+                type="file"
+                accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                disabled={!!job?.running || !!busy}
+                onChange={(e) => setDocxFiles((f) => ({ ...f, [slot.key]: e.target.files?.[0] || null }))}
+                className="text-xs block w-full pt-1"
+              />
+              {docxFiles[slot.key] && (
+                <p className="text-[11px] font-semibold text-brand truncate">{docxFiles[slot.key].name}</p>
+              )}
+            </label>
+          ))}
         </div>
-        {report && (
-          <div className="text-xs bg-sunken rounded-lg p-3 space-y-1 text-text-secondary">
-            <p className="font-bold text-text-primary">{report.dryRun ? 'Check result — nothing written yet' : 'Imported'}</p>
-            <p>{report.parsed} topics · {report.created} new · {report.updated} updated · {report.keptEdited} hand-edited kept · {report.hidden} hidden</p>
-            <p>Bookmarks, notes, progress and the extras are kept for updated topics.</p>
-            {report.errors?.length > 0 && (
-              <details><summary className="cursor-pointer text-status-danger-text">{report.errors.length} rows skipped</summary>
-                <ul className="mt-1 space-y-0.5">{report.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>
+
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-text-secondary bg-sunken/70 rounded-xl p-3">
+          <label className="flex items-center gap-1.5">
+            <input type="radio" checked={opts.mode === 'merge'} onChange={() => setOpts((o) => ({ ...o, mode: 'merge' }))} />
+            Merge (keep existing)
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input type="radio" checked={opts.mode === 'replace'} onChange={() => setOpts((o) => ({ ...o, mode: 'replace' }))} />
+            Replace (hide missing topics)
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={opts.autoPublishThemes} onChange={(e) => setOpts((o) => ({ ...o, autoPublishThemes: e.target.checked }))} />
+            Publish themes automatically
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={opts.overwriteEdited} onChange={(e) => setOpts((o) => ({ ...o, overwriteEdited: e.target.checked }))} />
+            Overwrite hand-edited topics
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={opts.overwriteExtras} onChange={(e) => setOpts((o) => ({ ...o, overwriteExtras: e.target.checked }))} />
+            Overwrite existing peripheral box
+          </label>
+          <span className="basis-full h-0" />
+          <label className="flex items-center gap-1.5 font-medium text-text-primary">
+            <input type="checkbox" disabled={!status.geminiReady} checked={opts.useGeminiPyqs} onChange={(e) => setOpts((o) => ({ ...o, useGeminiPyqs: e.target.checked }))} />
+            Place unplaced PYQs with Gemini
+          </label>
+          <label className="flex items-center gap-1.5 font-medium text-text-primary">
+            <input type="checkbox" disabled={!status.geminiReady} checked={opts.useGeminiFallback} onChange={(e) => setOpts((o) => ({ ...o, useGeminiFallback: e.target.checked }))} />
+            Gemini fallback parser if layout differs
+          </label>
+          <label className="flex items-center gap-1.5 font-medium text-text-primary">
+            <input type="checkbox" disabled={!status.geminiReady} checked={opts.useGeminiExtras} onChange={(e) => setOpts((o) => ({ ...o, useGeminiExtras: e.target.checked }))} />
+            Draft missing extras with Gemini
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button disabled={!hasAnyDocx || !!busy || !!job?.running} onClick={startUpload} className={btnPrimary}>
+            {busy === 'docx' ? 'Uploading files…' : job?.running ? 'Building…' : 'Upload & Build Master File'}
+          </button>
+          {job?.running && (
+            <button onClick={stopUpload} className={btnGhost}>Stop</button>
+          )}
+        </div>
+
+        {job && (
+          <div className={`text-xs rounded-xl p-3.5 space-y-1.5 ${job.stage === 'failed' ? 'bg-status-danger-bg text-status-danger-text' : 'bg-sunken text-text-secondary'}`}>
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-bold text-text-primary">
+                {job.running ? `Working (${job.stage})…` : job.stage === 'done' ? 'Build complete' : job.stage === 'stopped' ? 'Stopped' : 'Failed'}
+              </p>
+              {job.progress?.total > 0 && (
+                <span className="tabular-nums font-semibold">{job.progress.done}/{job.progress.total}</span>
+              )}
+            </div>
+            <p>{job.message}</p>
+            {job.progress?.total > 0 && (
+              <div className="h-1.5 rounded-full bg-border-default overflow-hidden">
+                <div className="h-full bg-brand transition-all" style={{ width: `${Math.min(100, Math.round((job.progress.done / job.progress.total) * 100))}%` }} />
+              </div>
+            )}
+            {job.stats && Object.keys(job.stats).length > 0 && (
+              <p className="pt-1 tabular-nums">
+                {job.stats.topicsParsed !== undefined && `${job.stats.topicsParsed} topics parsed`}
+                {job.stats.images && ` · ${job.stats.images.uploaded} images uploaded (${job.stats.images.reused} reused)`}
+                {job.stats.peripheralWritten !== undefined && ` · ${job.stats.peripheralWritten} peripheral boxes saved`}
+                {job.stats.pyqs && ` · ${job.stats.pyqs.usable} PYQs (${job.stats.pyqs.added} new, ${job.stats.pyqs.updated} updated)`}
+                {job.stats.compilationAdded > 0 && ` · ${job.stats.compilationAdded} added from compilation`}
+                {job.stats.geminiPyqs && ` · Gemini placed ${job.stats.geminiPyqs.placed}/${job.stats.geminiPyqs.done} PYQs`}
+                {job.stats.geminiExtras && ` · Gemini drafted ${job.stats.geminiExtras.done}/${job.stats.geminiExtras.total} extras`}
+              </p>
+            )}
+            {job.warnings?.length > 0 && (
+              <details>
+                <summary className="cursor-pointer font-semibold text-status-warning-text">{job.warnings.length} warning(s)</summary>
+                <ul className="mt-1 space-y-0.5 max-h-40 overflow-y-auto">{job.warnings.map((w, i) => <li key={i}>• {w}</li>)}</ul>
               </details>
             )}
           </div>
         )}
       </section>
 
-      <section className={`${card} space-y-3`}>
-        <h2 className="font-semibold text-text-primary">2 · Source PDF</h2>
-        <p className="text-xs text-text-secondary leading-relaxed">
-          Powers the <b>Original page</b> button on every topic (for tables and charts). Students get one page at a time and never the full file.
-        </p>
-        {status.sourcePdf ? (
-          <p className="text-xs text-status-success-text bg-status-success-bg rounded-lg px-3 py-2">
-            {status.sourcePdf.originalName} · {status.sourcePdf.pageCount} pages · {(status.sourcePdf.size / 1048576).toFixed(1)} MB
+      <div className="grid lg:grid-cols-2 gap-4">
+        <section className={`${card} space-y-3`}>
+          <h2 className="font-semibold text-text-primary">Source PDF (optional)</h2>
+          <p className="text-xs text-text-secondary leading-relaxed">
+            Powers the <b>Original page</b> button on every topic (for PDF-based subjects). Students get one page at a time and never the full file.
           </p>
-        ) : (
-          <p className="text-xs text-status-warning-text bg-status-warning-bg rounded-lg px-3 py-2">Not uploaded yet.</p>
-        )}
-        <label className={`${btnGhost} inline-block`}>
-          {busy === 'pdf' ? 'Uploading…' : status.sourcePdf ? 'Replace PDF' : 'Upload PDF'}
-          <input type="file" accept="application/pdf" className="hidden" disabled={!!busy} onChange={(e) => uploadPdf(e.target.files?.[0])} />
-        </label>
-        <p className="text-[11px] text-text-tertiary">AI drafts use {status.ai}.</p>
-      </section>
+          {status.sourcePdf ? (
+            <p className="text-xs text-status-success-text bg-status-success-bg rounded-lg px-3 py-2">
+              {status.sourcePdf.originalName} · {status.sourcePdf.pageCount} pages · {(status.sourcePdf.size / 1048576).toFixed(1)} MB
+            </p>
+          ) : (
+            <p className="text-xs text-status-warning-text bg-status-warning-bg rounded-lg px-3 py-2">Not uploaded yet.</p>
+          )}
+          <label className={`${btnGhost} inline-block`}>
+            {busy === 'pdf' ? 'Uploading…' : status.sourcePdf ? 'Replace PDF' : 'Upload PDF'}
+            <input type="file" accept="application/pdf" className="hidden" disabled={!!busy} onChange={(e) => uploadPdf(e.target.files?.[0])} />
+          </label>
+          <p className="text-[11px] text-text-tertiary">AI drafts use {status.ai}.</p>
+        </section>
 
-      {err && <p className="lg:col-span-2 text-sm text-status-danger-text">{err}</p>}
+        <section className={`${card} space-y-3`}>
+          <h2 className="font-semibold text-text-primary">Advanced · Import pre-parsed JSON</h2>
+          <p className="text-xs text-text-secondary leading-relaxed">
+            Optional fallback if you parsed a PDF locally with <code>parse_economy_master.mjs</code>:
+          </p>
+          <input type="file" accept=".json,application/json" onChange={(e) => { setFile(e.target.files?.[0] || null); setReport(null); }} className="text-xs" />
+          <div className="flex flex-wrap gap-3 text-xs text-text-secondary">
+            <label className="flex items-center gap-1.5"><input type="radio" checked={mode === 'merge'} onChange={() => setMode('merge')} /> Merge</label>
+            <label className="flex items-center gap-1.5"><input type="radio" checked={mode === 'replace'} onChange={() => setMode('replace')} /> Replace</label>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={overwriteEdited} onChange={(e) => setOverwriteEdited(e.target.checked)} /> Overwrite hand-edited</label>
+          </div>
+          <div className="flex gap-2">
+            <button disabled={!file || !!busy} onClick={() => run(true)} className={btnGhost}>{busy === 'check' ? 'Checking…' : 'Check first'}</button>
+            <button disabled={!file || !!busy} onClick={() => run(false)} className={btnPrimary}>{busy === 'import' ? 'Importing…' : 'Import JSON'}</button>
+          </div>
+          {report && (
+            <div className="text-xs bg-sunken rounded-lg p-3 space-y-1 text-text-secondary">
+              <p className="font-bold text-text-primary">{report.dryRun ? 'Check result — nothing written yet' : 'Imported'}</p>
+              <p>{report.parsed} topics · {report.created} new · {report.updated} updated · {report.keptEdited} hand-edited kept · {report.hidden} hidden</p>
+              {report.errors?.length > 0 && (
+                <details><summary className="cursor-pointer text-status-danger-text">{report.errors.length} rows skipped</summary>
+                  <ul className="mt-1 space-y-0.5">{report.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>
+                </details>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {err && <p className="text-sm text-status-danger-text">{err}</p>}
     </div>
   );
 }
@@ -504,7 +808,7 @@ function TopicEditor({ topic, themes, ai, onSaved }) {
           <textarea className={`${input} font-mono text-xs leading-relaxed`} rows={16} value={body} onChange={(e) => setBody(e.target.value)} spellCheck={false} />
           <p className="text-[10px] text-text-tertiary leading-relaxed">
             One line per point. <code>- </code> bullet, two spaces per indent level, <code># </code> sub-heading.
-            <code> **bold**</code> <code>{'{g:green}'}</code> <code>{'{c:cyan}'}</code> <code>{'{y:yellow}'}</code> <code>[ok]</code> ✓ <code>[no]</code> ✕
+            <code> **bold**</code> <code>{'{g:green}'}</code> <code>{'{c:cyan}'}</code> <code>{'{y:yellow}'}</code> <code>[ok]</code> ✓ <code>[no]</code> ✕ <code>@trap</code> <code>@value</code> <code>@pyq</code> box <code>| a | b |</code> table
           </p>
         </div>
         <div className="space-y-1">
@@ -606,7 +910,7 @@ function PyqsPanel({ themes }) {
       <div className={`${card} space-y-3`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="font-semibold text-text-primary">Economy PYQs → Master File topics</p>
+            <p className="font-semibold text-text-primary">{getMasterSubject().title} PYQs → Master File topics</p>
             {sum && (
               <p className="text-[11px] text-text-tertiary font-semibold">
                 {sum.total} PYQs · {sum.placed} placed · {sum.unplaced} no topic found · {sum.untagged} not tagged yet · {sum.byAdmin} by hand
@@ -614,7 +918,7 @@ function PyqsPanel({ themes }) {
             )}
             {sum?.total === 0 && (
               <p className="text-xs text-status-warning-text mt-1">
-                No Economy bank yet — run <code>scripts/import_bank_questions.mjs --subject Economy</code> first.
+                No PYQ bank yet — upload the PYQs Word doc under <b>Upload &amp; Import</b> first.
               </p>
             )}
           </div>
